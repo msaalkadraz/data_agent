@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kurumsal Finansal İstihbarat Ajanı</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-wrap">
+      <div class="brand-logo">FA</div>
+      <div>
+        <h1 class="brand-title" data-i18n="appTitle">Finansal İstihbarat & Kurumsal Rapor Ajanı</h1>
+        <div class="brand-sub" data-i18n="appSub">BIS · IMF · OECD · World Bank · UNCTAD · WTO + Özel Web Siteleri</div>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="lock-badge" id="workspaceLockBadge" title="Değiştirilemez Güvenlik Klasörü">
+        🔒 Kilitli Klasör: yükleniyor...
+      </div>
+
+      <button class="btn btn-ai-pill" id="btnOpenAiSwitcher" type="button">🤖 Aktif AI: Offline</button>
+
+      <select id="companySwitcher" class="company-select" aria-label="Aktif Şirket"></select>
+      <button class="btn btn-ghost btn-sm" id="btnOpenNewCompany" data-i18n="btnNewCompany">+ Yeni Şirket</button>
+      <button class="btn btn-ghost btn-sm" id="btnCloneCompany" data-i18n="btnCloneCompany">Kopyala</button>
+      <button class="btn btn-ghost btn-sm" id="btnArchiveCompany" data-i18n="btnArchiveCompany">Arşivle</button>
+
+      <button class="btn btn-ghost btn-sm" id="btnToggleLang">EN / TR</button>
+
+      <div class="bell-wrap">
+        <button class="btn btn-ghost btn-sm" id="btnBell">
+          🔔 <span id="bellBadge" class="bell-count">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="drawer" id="notifDrawer">
+    <div class="row-flex" style="justify-content: space-between; margin-bottom: 10px;">
+      <strong data-i18n="notifCenterTitle">Bildirim Merkezi</strong>
+      <button class="btn btn-outline btn-sm" id="btnMarkAllRead" data-i18n="btnMarkAllRead">Tümünü Okundu İşaretle</button>
+    </div>
+    <div id="notifList"></div>
+  </div>
+
+  <nav class="tabs-bar">
+    <button class="tab-btn active" data-tab="dashboard" data-i18n="tabDashboard">1. Kontrol Paneli & Tarayıcı</button>
+    <button class="tab-btn" data-tab="training" data-i18n="tabTraining">2. Şirket Öğrenimi & Kurumsal Dil</button>
+    <button class="tab-btn" data-tab="sites" data-i18n="tabSites">3. Web Siteleri, Tarama & Bildirimler</button>
+    <button class="tab-btn" data-tab="reports" data-i18n="tabReports">4. Üretilen Raporlar</button>
+    <button class="tab-btn" data-tab="branding" data-i18n="tabBranding">5. Şablon & Marka</button>
+    <button class="tab-btn" data-tab="security" data-i18n="tabSecurity">6. Abonelik (BYOK) & Güvenlik</button>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: DASHBOARD -->
+    <section class="tab-panel active" id="tab-dashboard">
+      <div class="grid-4">
+        <div class="card">
+          <div class="kpi-lbl" data-i18n="kpiSitesLbl">Aktif İzlenen Site</div>
+          <div class="kpi-val" id="kpiSites">0</div>
+        </div>
+        <div class="card">
+          <div class="kpi-lbl" data-i18n="kpiItemsLbl">Finansal Keşifler</div>
+          <div class="kpi-val" id="kpiItems">0</div>
+        </div>
+        <div class="card">
+          <div class="kpi-lbl" data-i18n="kpiReportsLbl">Üretilen Word (.docx)</div>
+          <div class="kpi-val" id="kpiReports">0</div>
+        </div>
+        <div class="card">
+          <div class="kpi-lbl" data-i18n="kpiDocsLbl">Şirket Eğitim Dokümanı</div>
+          <div class="kpi-val" id="kpiDocs">0</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-flex" style="justify-content: space-between;">
+          <div>
+            <h3 style="margin-bottom:4px;" data-i18n="scannerTitle">Otomatik Tarayıcı & Anlık Kontrol</h3>
+            <div class="muted" id="daemonStatusText">Otomatik tarama durumu yükleniyor...</div>
+          </div>
+          <div class="row-flex">
+            <button class="btn btn-outline btn-sm" id="btnDashAiSwitcher" type="button">🤖 AI: Offline</button>
+            <select id="daemonInterval" style="width:150px;">
+              <option value="15">15 dk / min</option>
+              <option value="30">30 dk / min</option>
+              <option value="60" selected>60 dk / 1h</option>
+              <option value="240">4 saat / 4h</option>
+              <option value="720">12 saat / 12h</option>
+              <option value="1440">24 saat / Daily</option>
+            </select>
+            <button class="btn btn-outline" id="btnStartDaemon" data-i18n="btnStartDaemon">Otomatik Taramayı Başlat</button>
+            <button class="btn btn-outline" id="btnStopDaemon" data-i18n="btnStopDaemon">Durdur</button>
+            <button class="btn btn-primary" id="btnScanNow" data-i18n="btnScanNow">🔍 Şimdi Tara</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 data-i18n="discoveredTitle">Keşfedilen Finansal Yayınlar & 1-Tıkla Kurumsal Word Üretimi</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="thSource">Kaynak</th>
+                <th data-i18n="thTitleLink">Başlık & Bağlantı</th>
+                <th data-i18n="thPillars">Finansal Alanlar</th>
+                <th data-i18n="thStatus">Durum</th>
+                <th data-i18n="thAction">İşlem</th>
+              </tr>
+            </thead>
+            <tbody id="discoveredTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: COMPANY VOICE TRAINER -->
+    <section class="tab-panel" id="tab-training">
+      <div class="grid-2">
+        <div class="card">
+          <h3 data-i18n="uploadTrainingTitle">Şirkete Özel Doküman Yükle (.docx, .pdf, .txt, .md)</h3>
+          <p class="muted" data-i18n="uploadTrainingDesc">Her şirket yalnızca kendi profil klasöründeki dokümanlardan öğrenir; veriler asla diğer şirketlerle karışmaz.</p>
+          <div class="row-flex" style="margin-bottom:12px;">
+            <input type="file" id="trainingFileInput" accept=".docx,.pdf,.txt,.md" />
+            <button class="btn btn-primary" id="btnUploadTrainingDoc" data-i18n="btnUploadTrain">Yükle & Dili Eğit</button>
+            <button class="btn btn-outline" id="btnRetrain" data-i18n="btnRetrain">Yeniden Eğit</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th data-i18n="thFile">Dosya</th><th data-i18n="thSize">Boyut</th><th data-i18n="thDelete">Sil</th></tr></thead>
+              <tbody id="trainingDocsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="voiceDnaTitle">Öğrenilen Kurumsal Dil DNA'sı (voice_dna.json)</h3>
+          <div id="voiceDnaSummary" class="muted">Doküman yüklendiğinde şirkete özgü stil metrikleri burada görüntülenir.</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3 data-i18n="learnEditTitle">Analist Düzeltmelerinden Öğren (Learn-from-Edit)</h3>
+          <p class="muted" data-i18n="learnEditDesc">Üretilen bir Word raporunu düzenleyip yükleyin; ajan kurumsal tercihlerinizi otomatik öğrensin.</p>
+          <div style="margin-bottom:10px;">
+            <label data-i18n="lblOrigReport">Düzenlenen Orijinal Rapor</label>
+            <select id="editOrigReportSelect"></select>
+          </div>
+          <div class="row-flex">
+            <input type="file" id="editedDocxInput" accept=".docx" />
+            <button class="btn btn-accent" id="btnLearnFromEdit" data-i18n="btnLearnEdit">Düzeltmeyi Öğret</button>
+          </div>
+          <div id="learnedEditsList" class="muted" style="margin-top:10px;"></div>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="glossaryTitle">Kurum İçi Finansal Terimler Sözlüğü</h3>
+          <div class="form-grid" style="margin-bottom:10px;">
+            <div>
+              <label data-i18n="lblSrcTerm">İngilizce / Kaynak Terim</label>
+              <input type="text" id="glossarySrcInput" placeholder="örn: policy rate" />
+            </div>
+            <div>
+              <label data-i18n="lblTrTerm">Şirketin Tercih Ettiği Karşılık</label>
+              <input type="text" id="glossaryTrInput" placeholder="örn: politika faizi" />
+            </div>
+          </div>
+          <button class="btn btn-outline btn-sm" id="btnSaveGlossaryTerm" data-i18n="btnSaveGlossary">Sözlüğe Ekle / Güncelle</button>
+          <div id="glossaryPreview" class="muted" style="margin-top:12px; max-height:190px; overflow-y:auto;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SITES, SCAN & ALERTS -->
+    <section class="tab-panel" id="tab-sites">
+      <div class="card">
+        <h3 data-i18n="addSiteTitle">Yeni İnternet Sitesi Ekle (Herhangi Bir Finansal Kurum / Web Sitesi)</h3>
+        <p class="muted" data-i18n="addSiteDesc">TCMB, Fed, ECB, BDDK, SPK, SEC, ESMA veya herhangi bir finansal yayın linkini yapıştırın; sistem RSS/Sitemap/HTML izleyiciyi otomatik algılar.</p>
+        <div class="form-grid">
+          <div>
+            <label data-i18n="lblSiteUrl">Web Sitesi URL</label>
+            <input type="url" id="newSiteUrl" placeholder="https://www.tcmb.gov.tr/..." />
+          </div>
+          <div>
+            <label data-i18n="lblSitePattern">İsteğe Bağlı Link Filtresi (Regex)</label>
+            <input type="text" id="newSitePattern" placeholder="örn: (duyuru|rapor|pdf)" />
+          </div>
+          <div>
+            <label data-i18n="lblSiteName">Site Adı</label>
+            <input type="text" id="newSiteName" placeholder="Otomatik algılanır veya elle girin" />
+          </div>
+          <div>
+            <label data-i18n="lblSiteType">Algılanan Tip</label>
+            <select id="newSiteType">
+              <option value="custom_rss">RSS / Atom</option>
+              <option value="custom_sitemap">XML Sitemap</option>
+              <option value="custom_html">HTML Link / PDF Watcher</option>
+            </select>
+          </div>
+          <div>
+            <label data-i18n="lblSiteInterval">Site Tarama Aralığı (dk)</label>
+            <input type="number" id="newSiteInterval" value="60" min="5" max="10080" />
+          </div>
+        </div>
+        <input type="hidden" id="newSiteFeedUrl" />
+        <div class="row-flex" style="margin-top:12px;">
+          <button class="btn btn-outline" id="btnDetectSite" data-i18n="btnDetectSite">🔎 Test Et & Linkleri Önizle</button>
+          <button class="btn btn-primary" id="btnAddSite" data-i18n="btnAddSite">+ İzlemeye Ekle</button>
+        </div>
+        <div id="siteDetectPreview" class="muted" style="margin-top:10px;"></div>
+      </div>
+
+      <div class="card">
+        <h3 data-i18n="watchedSitesTitle">İzlenen Kurumlar (6 Çekirdek + Özel Web Siteleri)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="thActive">Aktif</th>
+                <th data-i18n="thInstitution">Kurum / Web Sitesi</th>
+                <th data-i18n="thType">Tip</th>
+                <th data-i18n="thInterval">Aralık (dk)</th>
+                <th data-i18n="thLastCheck">Son Kontrol</th>
+                <th data-i18n="thStatus">Durum</th>
+                <th data-i18n="thAction">İşlem</th>
+              </tr>
+            </thead>
+            <tbody id="sitesTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3 data-i18n="scanRulesTitle">Finansal Kapsam Kuralları ("Her Şey Finansal") & Sessiz Saatler</h3>
+          <div class="check-grid" id="pillarsCheckGrid" style="margin-bottom:12px;"></div>
+          <div class="form-grid">
+            <div>
+              <label data-i18n="lblNotifyMode">Keşif Bildirim Modu</label>
+              <select id="profNotifyMode">
+                <option value="notify_first" data-i18n="optNotifyFirst">Önce Bildirim Gönder (1-Tıkla Word Üret)</option>
+                <option value="auto_generate_and_notify" data-i18n="optAutoGen">Otomatik Word Raporu Üret ve Bildir</option>
+              </select>
+            </div>
+            <div>
+              <label data-i18n="lblCompanyInterval">Şirket Tarama Aralığı (dk)</label>
+              <input type="number" id="profScanInterval" value="60" min="5" max="10080" />
+            </div>
+            <div>
+              <label data-i18n="lblQuietStart">Sessiz Saatler Başlangıç</label>
+              <input type="text" id="profQuietStart" placeholder="22:00" />
+            </div>
+            <div>
+              <label data-i18n="lblQuietEnd">Sessiz Saatler Bitiş</label>
+              <input type="text" id="profQuietEnd" placeholder="07:00" />
+            </div>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btnSaveScanRules" style="margin-top:12px;" data-i18n="btnSaveScanRules">Tarama Kurallarını Kaydet</button>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="notifChannelsTitle">Bildirim Kanalları</h3>
+          <div class="check-grid" style="margin-bottom:10px;">
+            <label class="check-item"><input type="checkbox" id="chInApp" checked /> <span data-i18n="lblChInApp">Uygulama İçi Canlı Zil</span></label>
+            <label class="check-item"><input type="checkbox" id="chDesktop" /> <span data-i18n="lblChDesktop">Masaüstü OS Bildirimi</span></label>
+            <label class="check-item"><input type="checkbox" id="chEmail" /> <span data-i18n="lblChEmail">E-posta (SMTP)</span></label>
+            <label class="check-item"><input type="checkbox" id="chWebhook" /> <span data-i18n="lblChWebhook">Teams / Slack / Discord Webhook</span></label>
+            <label class="check-item"><input type="checkbox" id="chTelegram" /> <span data-i18n="lblChTelegram">Telegram Bot</span></label>
+          </div>
+          <div class="form-grid">
+            <div><label>SMTP Host</label><input type="text" id="smtpHost" placeholder="smtp.office365.com" /></div>
+            <div><label>SMTP Port</label><input type="number" id="smtpPort" value="587" /></div>
+            <div><label data-i18n="lblSmtpUser">SMTP Kullanıcı</label><input type="text" id="smtpUser" /></div>
+            <div><label data-i18n="lblSmtpPass">SMTP Şifre (değiştirmek için girin)</label><input type="password" id="smtpPass" /></div>
+            <div><label data-i18n="lblEmailTo">Alıcı E-posta</label><input type="text" id="emailTo" /></div>
+            <div><label>Webhook URL (Teams/Slack)</label><input type="url" id="webhookUrl" /></div>
+            <div><label>Telegram Bot Token</label><input type="password" id="tgToken" /></div>
+            <div><label>Telegram Chat ID</label><input type="text" id="tgChatId" /></div>
+          </div>
+          <div id="notifSecretStatusBox" class="muted" style="margin-top:8px;"></div>
+          <div class="row-flex" style="margin-top:12px;">
+            <button class="btn btn-primary btn-sm" id="btnSaveNotifCfg" data-i18n="btnSaveNotif">Bildirim Ayarlarını Kaydet</button>
+            <button class="btn btn-outline btn-sm" id="btnTestNotif" data-i18n="btnTestNotif">Test Bildirimi Gönder</button>
+            <button class="btn btn-outline btn-sm" id="btnClearWebhookSecret" data-i18n="btnClearWebhook">Webhook Temizle</button>
+            <button class="btn btn-outline btn-sm" id="btnClearTgSecret" data-i18n="btnClearTg">Telegram Token Temizle</button>
+            <button class="btn btn-outline btn-sm" id="btnClearSmtpSecret" data-i18n="btnClearSmtp">SMTP Şifre Temizle</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: REPORTS ARCHIVE -->
+    <section class="tab-panel" id="tab-reports">
+      <div class="card">
+        <div class="row-flex" style="justify-content: space-between; margin-bottom: 10px;">
+          <h3 style="margin:0;" data-i18n="reportsTitle">Üretilen Kurumsal Word (.docx) Raporları</h3>
+          <div class="row-flex">
+            <button class="btn btn-outline btn-sm" id="btnExportPack" data-i18n="btnExportPack">📦 Şirket Paketini Dışa Aktar (.zip)</button>
+            <input type="file" id="importPackInput" accept=".zip" style="width:210px;" />
+            <button class="btn btn-outline btn-sm" id="btnImportPack" data-i18n="btnImportPack">Paket İçe Aktar</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="thDate">Tarih</th>
+                <th data-i18n="thReportTitle">Rapor Başlığı</th>
+                <th data-i18n="thSource">Kaynak</th>
+                <th data-i18n="thModel">Model</th>
+                <th data-i18n="thVerify">Doğrulama</th>
+                <th data-i18n="thDownload">İndir</th>
+              </tr>
+            </thead>
+            <tbody id="reportsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: BRANDING -->
+    <section class="tab-panel" id="tab-branding">
+      <div class="grid-2">
+        <div class="card">
+          <h3 data-i18n="brandingTitle">Şirket Kimliği ve Dil Talimatları</h3>
+          <div class="form-grid">
+            <div><label data-i18n="lblCompanyName">Şirket Adı</label><input type="text" id="brandName" /></div>
+            <div><label data-i18n="lblSector">Sektör</label><input type="text" id="brandSector" /></div>
+            <div><label data-i18n="lblPrimaryColor">Ana Renk</label><input type="color" id="brandColor1" value="#1B365D" /></div>
+            <div><label data-i18n="lblSecondaryColor">İkincil Renk</label><input type="color" id="brandColor2" value="#2B6CB0" /></div>
+            <div>
+              <label data-i18n="lblProfileLang">Rapor Çıktı Dili</label>
+              <select id="brandLanguage">
+                <option value="tr">Türkçe (TR)</option>
+                <option value="en">English (EN)</option>
+              </select>
+            </div>
+          </div>
+          <div style="margin-top:10px;">
+            <label data-i18n="lblBrandInstructions">Kurumsal Yazım & Değerlendirme Talimatları</label>
+            <textarea id="brandInstructions"></textarea>
+          </div>
+          <button class="btn btn-primary" id="btnSaveBranding" style="margin-top:10px;" data-i18n="btnSaveBranding">Marka Ayarlarını Kaydet</button>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="templateLogoTitle">Kurumsal Antetli Word Şablonu & Logo</h3>
+          <p class="muted" data-i18n="templateLogoDesc">Şirketinize ait <code>docxtpl</code> etiketli özel <code>.docx</code> şablonu ve kapak logosu yükleyebilirsiniz.</p>
+          <div style="margin-bottom:14px;">
+            <label data-i18n="lblCustomTpl">Özel Word Şablonu (.docx)</label>
+            <div class="row-flex">
+              <input type="file" id="tplUploadInput" accept=".docx" />
+              <button class="btn btn-outline btn-sm" id="btnUploadTemplate" data-i18n="btnUploadTpl">Şablonu Yükle</button>
+            </div>
+          </div>
+          <div>
+            <label data-i18n="lblLogo">Şirket Logosu (.png, .jpg)</label>
+            <div class="row-flex">
+              <input type="file" id="logoUploadInput" accept=".png,.jpg,.jpeg" />
+              <button class="btn btn-outline btn-sm" id="btnUploadLogo" data-i18n="btnUploadLogo">Logoyu Yükle</button>
+            </div>
+            <div class="logo-preview-box" id="brandLogoPreviewBox">
+              <img id="brandLogoPreviewImg" alt="Şirket Logosu" style="display:none;" />
+              <span class="muted" id="brandLogoPreviewStatus">Henüz logo yüklenmedi veya çıkarılmadı.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: BYOK & SECURITY -->
+    <section class="tab-panel" id="tab-security">
+      <div class="grid-2">
+        <div class="card">
+          <h3 data-i18n="byokTitle">Kişisel Yapay Zeka Aboneliği (BYOK)</h3>
+          <p class="muted" data-i18n="byokDesc">Her kullanıcı kendi Gemini, OpenAI, Claude, Azure veya %100 yerel Ollama bağlantısını kullanır. Anahtarlar çalışma klasörü içinde şifrelenir.</p>
+          <div class="form-grid">
+            <div>
+              <label data-i18n="lblProvider">Sağlayıcı</label>
+              <select id="llmProvider">
+                <option value="offline">Offline Önizleme (API Gerektirmez)</option>
+                <option value="openai_oauth">OpenAI (OAuth 2.0 Güvenli Tarayıcı Girişi)</option>
+                <option value="gemini_oauth">Google Gemini (OAuth 2.0 Güvenli Tarayıcı Girişi)</option>
+                <option value="gemini">Google Gemini (API Key)</option>
+                <option value="openai">OpenAI (ChatGPT API Key)</option>
+                <option value="anthropic">Anthropic Claude (API Key)</option>
+                <option value="azure">Azure / OpenAI-Compatible</option>
+                <option value="ollama">Local Ollama (Yerel)</option>
+              </select>
+            </div>
+            <div><label data-i18n="lblModelName">Model Adı (boş bırakılırsa varsayılan)</label><input type="text" id="llmModel" placeholder="gemini-3.8-flash / gpt-4.1-mini" /></div>
+            <div><label data-i18n="lblBaseUrl">Özel Base URL (Ollama/Azure için)</label><input type="url" id="llmBaseUrl" placeholder="http://127.0.0.1:11434" /></div>
+            <div><label data-i18n="lblTemperature">Sıcaklık (Temperature 0.0 - 2.0)</label><input type="number" id="llmTemperature" value="0.2" min="0" max="2" step="0.1" /></div>
+            <div><label data-i18n="lblApiKey">API Anahtarı (güncellemek için girin)</label><input type="password" id="llmApiKey" placeholder="••••" /></div>
+          </div>
+          <div id="llmKeyStatusBox" class="muted" style="margin-top:8px;"></div>
+          <div class="row-flex" style="margin-top:12px;">
+            <button class="btn btn-primary" id="btnSaveLlm" data-i18n="btnSaveLlm">Aboneliği Kaydet</button>
+            <button class="btn btn-outline" id="btnTestLlm" data-i18n="btnTestLlm">Bağlantıyı Test Et</button>
+            <button class="btn btn-danger btn-sm" id="btnClearLlmKey" data-i18n="btnClearLlmKey">Seçili Sağlayıcı Anahtarını Sil</button>
+          </div>
+          <hr style="border:none;border-top:1px solid #dbe3ef;margin:14px 0;" />
+          <div>
+            <strong data-i18n="oauthPanelTitle">OAuth 2.0 ile Güvenli AI Girişi (PKCE)</strong>
+            <div id="oauthStatusBox" class="muted" style="margin:6px 0 10px;">Durum yükleniyor...</div>
+            <div class="row-flex" style="margin-bottom:8px;">
+              <button class="btn btn-accent btn-sm" id="btnTabOpenAiOAuth" data-i18n="btnOpenAiOAuth">🔐 OpenAI ile OAuth Giriş Yap</button>
+              <button class="btn btn-outline btn-sm" id="btnTabDisconnectOAuth" data-i18n="btnOAuthDisconnect">OAuth Bağlantısını Kes</button>
+            </div>
+            <div class="form-grid" style="margin-top:6px;">
+              <div><input type="text" id="tabGeminiClientId" placeholder="Google Cloud Desktop Client ID (*.apps.googleusercontent.com)" /></div>
+              <div><input type="password" id="tabGeminiClientSecret" placeholder="Client Secret (client_secret_*.json içindeki)" /></div>
+            </div>
+            <div class="row-flex" style="margin-top:8px;">
+              <button class="btn btn-accent btn-sm" id="btnTabGeminiOAuth" data-i18n="btnGeminiOAuth">🔐 Google Gemini ile OAuth Giriş Yap</button>
+              <label class="btn btn-outline btn-sm" style="margin:0;cursor:pointer;">
+                <span data-i18n="btnImportGoogleJson">📄 Google OAuth JSON Yükle</span>
+                <input type="file" id="tabGoogleJsonInput" accept=".json" style="display:none;" />
+              </label>
+            </div>
+            <div class="muted" style="margin-top:8px; font-size:12px;" data-i18n="oauthHelpHint">
+              "Access blocked" alırsanız: (1) Google Cloud Console → OAuth consent screen → <b>Test users</b> bölümüne Gmail adresinizi ekleyin; (2) İstemci tipini <b>Desktop app</b> seçin (Web app ise Redirect URI olarak <code>http://127.0.0.1:8765/api/oauth/callback</code> ekleyin); (3) Google AI Studio ücretsiz API Anahtarınız varsa yukarıdan <b>Google Gemini (API Key)</b> seçebilirsiniz.
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="lockTitle">Tek Klasör Güvenlik Kilidi (WORKSPACE_ROOT)</h3>
+          <p class="muted" data-i18n="lockDesc">Ajan güvenlik gereği yalnızca aşağıdaki klasör içinde okuma/yazma yapabilir. Çalışma anında arayüz veya API üzerinden değiştirilemez.</p>
+          <div style="margin-bottom:10px;">
+            <label data-i18n="lblLockedPath">Kilitli Çalışma Klasörü (Salt Okunur)</label>
+            <input type="text" id="lockedWorkspacePath" readonly style="background:#f1f5f9; font-family:monospace;" />
+          </div>
+          <div class="form-grid" style="margin-bottom:12px;">
+            <div>
+              <label data-i18n="lblGuiPin">İsteğe Bağlı Arayüz PIN Kodu (Temizlemek için boş bırakın)</label>
+              <input type="password" id="guiPinInput" placeholder="Yeni PIN veya boş" />
+            </div>
+          </div>
+          <button class="btn btn-outline btn-sm" id="btnSavePin" data-i18n="btnSavePin">GUI PIN Ayarını Güncelle</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 data-i18n="auditTitle">Güvenlik Denetim Kaydı (logs/security_audit.log)</h3>
+        <div class="audit-box" id="auditLogBox">Yükleniyor...</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: NEW COMPANY -->
+  <div class="modal-backdrop" id="newCompanyModal">
+    <div class="modal-card">
+      <h3 style="margin-top:0;" data-i18n="modalNewCompanyTitle">Yeni Şirket Profili Oluştur</h3>
+      <div style="margin-bottom:10px;">
+        <label data-i18n="lblCompanyName">Şirket Adı</label>
+        <input type="text" id="modalCompanyName" placeholder="Örn: ABC Yatırım A.Ş." />
+      </div>
+      <div style="margin-bottom:10px;">
+        <label data-i18n="lblSector">Sektör</label>
+        <input type="text" id="modalCompanySector" value="Finans & Kurumsal Strateji" />
+      </div>
+      <div style="margin-bottom:14px;">
+        <label data-i18n="lblPrimaryColor">Kurumsal Renk</label>
+        <input type="color" id="modalCompanyColor" value="#1B365D" />
+      </div>
+      <div class="row-flex" style="justify-content: flex-end;">
+        <button class="btn btn-outline" id="btnCancelCompanyModal" data-i18n="btnCancel">İptal</button>
+        <button class="btn btn-primary" id="btnCreateCompanyConfirm" data-i18n="btnCreate">Oluştur</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT SITE -->
+  <div class="modal-backdrop" id="editSiteModal">
+    <div class="modal-card">
+      <h3 style="margin-top:0;" data-i18n="modalEditSiteTitle">Site Ayarlarını Düzenle</h3>
+      <input type="hidden" id="editSiteId" />
+      <div style="margin-bottom:10px;">
+        <label data-i18n="lblSiteName">Site Adı</label>
+        <input type="text" id="editSiteName" />
+      </div>
+      <div style="margin-bottom:10px;">
+        <label data-i18n="lblSitePattern">Link Filtresi (Regex)</label>
+        <input type="text" id="editSitePattern" />
+      </div>
+      <div style="margin-bottom:14px;">
+        <label data-i18n="lblSiteInterval">Tarama Aralığı (dakika)</label>
+        <input type="number" id="editSiteInterval" min="5" max="10080" />
+      </div>
+      <div class="row-flex" style="justify-content: flex-end;">
+        <button class="btn btn-outline" id="btnCancelEditSite" data-i18n="btnCancel">İptal</button>
+        <button class="btn btn-primary" id="btnSaveEditSite" data-i18n="btnSave">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: FIRST-RUN ONBOARDING WIZARD -->
+  <div class="modal-backdrop" id="onboardingModal">
+    <div class="modal-card" style="width: 620px; max-width: 95vw;">
+      <h2 style="margin-top:0; color:var(--brand);" data-i18n="obWelcomeTitle">Hoş Geldiniz — Güvenlik ve AI Kurulumu</h2>
+      <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:14px;">
+        <strong data-i18n="obStep1Title">1. Hangi klasörü güvenli klasör yapmak istersiniz?</strong>
+        <p class="muted" style="margin:4px 0 8px;" data-i18n="obStep1Desc">
+          Ajan güvenlik gereği yalnızca seçtiğiniz bu tek klasör içinde okuma/yazma yapabilir. Kilitlendikten sonra değiştirilemez.
+        </p>
+        <div class="row-flex">
+          <input type="text" id="obWorkspacePath" style="flex:1; font-family:monospace;" />
+          <button class="btn btn-outline btn-sm" id="btnObPickFolder" data-i18n="btnObPickFolder">📁 Klasör Seç</button>
+          <button class="btn btn-primary btn-sm" id="btnObLockWorkspace" data-i18n="btnObLockWorkspace">🔒 Klasörü Kilitle</button>
+        </div>
+        <div id="obLockStatus" class="muted" style="margin-top:6px;"></div>
+      </div>
+
+      <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:14px;">
+        <strong data-i18n="obStep2Title">2. Yapay Zekaya (AI) Güvenilir Şekilde Giriş Yapın</strong>
+        <p class="muted" style="margin:4px 0 10px;" data-i18n="obStep2Desc">
+          Tarayıcı üzerinden OAuth 2.0 PKCE ile güvenli giriş yapabilir veya kendi API anahtarınızı / yerel Ollama'yı seçebilirsiniz.
+        </p>
+        <div class="row-flex" style="margin-bottom:10px;">
+          <button class="btn btn-accent btn-sm" id="btnObOpenAiOAuth" data-i18n="btnOpenAiOAuth">🔐 OpenAI ile OAuth Giriş Yap</button>
+        </div>
+        <div class="form-grid" style="margin-bottom:8px;">
+          <div><input type="text" id="obGeminiClientId" placeholder="Google Cloud Desktop Client ID (Gemini OAuth)" /></div>
+          <div><input type="password" id="obGeminiClientSecret" placeholder="İsteğe bağlı Client Secret" /></div>
+        </div>
+        <div class="row-flex" style="margin-bottom:10px;">
+          <button class="btn btn-accent btn-sm" id="btnObGeminiOAuth" data-i18n="btnGeminiOAuth">🔐 Google Gemini ile OAuth Giriş Yap</button>
+          <label class="btn btn-outline btn-sm" style="margin:0;cursor:pointer;">
+            <span data-i18n="btnImportGoogleJson">📄 Google OAuth JSON Yükle</span>
+            <input type="file" id="obGoogleJsonInput" accept=".json" style="display:none;" />
+          </label>
+        </div>
+        <div class="muted" style="margin-bottom:8px; font-size:12px;" data-i18n="oauthHelpHint">
+          "Access blocked" alırsanız: (1) Google Cloud Console → OAuth consent screen → <b>Test users</b> bölümüne Gmail adresinizi ekleyin; (2) İstemci tipini <b>Desktop app</b> seçin (Web app ise Redirect URI olarak <code>http://127.0.0.1:8765/api/oauth/callback</code> ekleyin); (3) Google AI Studio ücretsiz API Anahtarınız varsa aşağıdan <b>Google Gemini (API Key)</b> seçebilirsiniz.
+        </div>
+        <div id="obOAuthStateBox" class="muted" style="margin-bottom:8px;"></div>
+        <details>
+          <summary class="muted" style="cursor:pointer;" data-i18n="obAltSummary">Alternatif: API Anahtarı, Yerel Ollama veya Offline Başlangıç</summary>
+          <div class="form-grid" style="margin-top:8px;">
+            <div>
+              <select id="obAltProvider">
+                <option value="offline">Offline Önizleme (Şimdilik Anahtarsız)</option>
+                <option value="gemini">Google Gemini (API Key)</option>
+                <option value="openai">OpenAI (API Key)</option>
+                <option value="anthropic">Anthropic Claude (API Key)</option>
+                <option value="ollama">Local Ollama</option>
+              </select>
+            </div>
+            <div><input type="password" id="obAltApiKey" placeholder="API Key (Offline/Ollama için boş bırakın)" /></div>
+          </div>
+          <button class="btn btn-outline btn-sm" id="btnObSaveAltAi" style="margin-top:8px;" data-i18n="btnObSaveAltAi">Alternatif AI Ayarını Kaydet</button>
+        </details>
+      </div>
+
+      <div class="row-flex" style="justify-content: flex-end;">
+        <button class="btn btn-primary" id="btnObFinish" data-i18n="btnObFinish">Kurulumu Tamamla ve Başla</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ACTIVE AI SWITCHER -->
+  <div class="modal-backdrop" id="aiSwitcherModal">
+    <div class="modal-card" style="width: 680px; max-width: 95vw;">
+      <div class="row-flex" style="justify-content: space-between; margin-bottom: 8px;">
+        <h3 style="margin:0;" data-i18n="modalAiSwitcherTitle">Aktif Yapay Zeka (AI) Seçimi</h3>
+        <button class="btn btn-outline btn-sm" id="btnCloseAiSwitcher" type="button" data-i18n="btnClose">Kapat</button>
+      </div>
+      <p class="muted" style="margin-top:0; margin-bottom:12px;" data-i18n="modalAiSwitcherDesc">
+        Kayıtlı API anahtarlarınızı veya OAuth oturumlarınızı silmeden istediğiniz sağlayıcıya 1 tıklamayla geçiş yapın.
+      </p>
+      <div class="ai-switcher-list" id="aiSwitcherList"></div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

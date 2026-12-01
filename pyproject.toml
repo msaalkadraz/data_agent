@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "macro-report-agent"
+version = "0.1.0"
+description = "Multi-company document-taught financial intelligence agent, dynamic website scanner, and Turkish corporate Word report generator"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27.0",
+    "feedparser>=6.0.11",
+    "beautifulsoup4>=4.12.3",
+    "lxml>=5.2.0",
+    "pypdf>=5.0.0",
+    "pdfplumber>=0.11.4",
+    "pillow>=10.0.0",
+    "python-docx>=1.1.2",
+    "docxtpl>=0.18.0",
+    "pydantic>=2.8.0",
+    "pyyaml>=6.0.1",
+    "apscheduler>=3.10.4,<4.0.0",
+    "rapidfuzz>=3.9.0",
+    "keyring>=25.0.0",
+    "cryptography>=42.0.0",
+    "defusedxml>=0.7.1",
+    "rich>=13.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2.0",
+]
+
+[project.scripts]
+macro-agent = "macro_agent.cli:main"
+data_agent = "macro_agent.cli:launcher_main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+macro_agent = [
+    "brain/knowledge/*.yaml",
+    "renderer/templates/*.docx",
+    "web/static/*",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

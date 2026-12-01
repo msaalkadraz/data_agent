@@ -1,0 +1,90 @@
+# 7 Finansal Alan İçin Başlangıç Terimler Sözlüğü (80+ Terim)
+macro_central_banking:
+  policy rate: politika faizi
+  tightening cycle: parasal sıkılaşma döngüsü
+  quantitative tightening: miktarsal sıkılaşma (QT)
+  quantitative easing: miktarsal genişleme (QE)
+  headline inflation: manşet enflasyon
+  core inflation: çekirdek enflasyon
+  output gap: çıktı açığı
+  neutral rate: nötr faiz oranı (r*)
+  forward guidance: sözlü yönlendirme
+  fiscal consolidation: mali konsolidasyon
+  primary balance: faiz dışı denge
+  sovereign debt sustainability: kamu borcu sürdürülebilirliği
+  monetary transmission: parasal aktarım mekanizması
+  current account balance: cari işlemler dengesi
+  external financing need: dış finansman ihtiyacı
+
+banking_regulation:
+  capital adequacy ratio: sermaye yeterlilik rasyosu (SYR)
+  tier 1 capital: ana sermaye
+  common equity tier 1: çekirdek sermaye (CET1)
+  non-performing loans: takipteki krediler (NPL)
+  liquidity coverage ratio: likidite karşılama oranı (LKO)
+  net stable funding ratio: net istikrarlı fonlama oranı (NSFR)
+  macroprudential policy: makro ihtiyati politika
+  systemic risk buffer: sistemik risk tamponu
+  countercyclical capital buffer: döngüsel sermaye tamponu
+  basel iii finalization: Basel III nihai çerçevesi
+  stress testing: stres testi
+  credit risk provisioning: kredi riski karşılık ayırma
+  deposit insurance: mevduat sigortası
+
+capital_markets_fx:
+  yield curve: getiri eğrisi
+  term premium: vade primi
+  credit spread: kredi risk primi (spread)
+  high yield: yüksek getirili (yüksek riskli) tahvil
+  investment grade: yatırım yapılabilir seviye
+  sovereign eurobond: hazine Eurobond'u
+  credit default swap: kredi temerrüt takası (CDS)
+  fx volatility: kur oynaklığı
+  cross-currency swap: döviz takası (swap)
+  initial public offering: halka arz (IPO)
+  equity risk premium: hisse senedi risk primi
+  market liquidity: piyasa derinliği ve likiditesi
+  derivatives clearing: türev ürün takası
+
+trade_tariffs:
+  customs tariff: gümrük tarifesi
+  non-tariff barrier: tarife dışı engel
+  trade deficit: dış ticaret açığı
+  global value chain: küresel değer zinciri
+  foreign direct investment: doğrudan yabancı yatırım (DYY)
+  anti-dumping duty: anti-damping vergisi
+  export restrictions: ihracat kısıtlamaları
+  friend-shoring: dost ülkelerden tedarik (friend-shoring)
+  dispute settlement: ticari uyuşmazlık çözümü
+  services trade: hizmet ticareti
+
+commodities_esg:
+  carbon border adjustment mechanism: Sınırda Karbon Düzenleme Mekanizması (SKDM/CBAM)
+  green bond: yeşil tahvil
+  sustainable finance taxonomy: sürdürülebilir finans taksonomisi
+  transition risk: geçiş riski
+  physical climate risk: fiziksel iklim riski
+  energy transition: enerji dönüşümü
+  critical minerals: kritik mineraller
+  brent crude: Brent ham petrol
+
+fintech_cbdc:
+  central bank digital currency: merkez bankası dijital parası (CBDC)
+  tokenized deposits: tokenize mevduat
+  real-time gross settlement: anlık brüt mutabakat (RTGS)
+  instant payment system: anlık ödeme sistemi
+  cross-border payments: sınır ötesi ödemeler
+  stablecoin regulation: sabit kripto varlık (stablecoin) düzenlemesi
+  open banking: açık bankacılık
+  artificial intelligence in finance: finansal hizmetlerde yapay zeka
+
+corporate_finance_tax:
+  weighted average cost of capital: ağırlıklı ortalama sermaye maliyeti (WACC)
+  ebitda margin: FAVÖK marjı
+  working capital: işletme sermayesi
+  debt service coverage ratio: borç servis karşılama oranı (DSCR)
+  global minimum tax: küresel asgari kurumlar vergisi (Pillar Two)
+  transfer pricing: transfer fiyatlandırması
+  international financial reporting standards: Uluslararası Finansal Raporlama Standartları (UFRS/IFRS)
+  corporate governance: kurumsal yönetim
+  mergers and acquisitions: birleşme ve satın almalar (M&A)

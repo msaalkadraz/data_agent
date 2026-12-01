@@ -1,0 +1,30 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local runtime & security lock files (never commit user secrets or workspace locks)
+.workspace_root
+*.db
+*.sqlite
+*.key
+.env
+
+# Prebuilt binary release outputs (published via GitHub Releases / release_assets builder)
+releases/*.exe
+releases/*.pkg
+releases/*.zip
+releases/SHA256SUMS.txt
+
+# OS artifacts
+.DS_Store
+Thumbs.db

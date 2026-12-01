@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -u
+INSTALL_DIR="${2:-/Applications/MacroDataAgent}"
+APP_DIR="$(dirname "$INSTALL_DIR")/Data Agent.app"
+CONSOLE_USER="$(stat -f %Su /dev/console 2>/dev/null || echo "${USER:-root}")"
+USER_HOME=$([ "$CONSOLE_USER" = "root" ] && echo "${HOME:-/tmp}" || dscl . -read "/Users/$CONSOLE_USER" NFSHomeDirectory 2>/dev/null | awk '{print $2}')
+PY_BIN=""
+for c in /opt/homebrew/bin/python3 /usr/local/bin/python3 /Library/Frameworks/Python.framework/Versions/Current/bin/python3 python3.14 python3.13 python3.12 python3.11 python3; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >/dev/null 2>&1; then PY_BIN="$(command -v "$c")"; break; fi
+done
+if [ -n "$PY_BIN" ] && [ ! -d "$INSTALL_DIR/.venv" ]; then
+  "$PY_BIN" -m venv "$INSTALL_DIR/.venv" || true
+  if [ -x "$INSTALL_DIR/.venv/bin/pip" ]; then
+    "$INSTALL_DIR/.venv/bin/python" -m pip install --upgrade pip || true
+    "$INSTALL_DIR/.venv/bin/pip" install -e "$INSTALL_DIR" || true
+    if [ -x "$INSTALL_DIR/.venv/bin/macro-agent" ] && [ ! -f "$INSTALL_DIR/.workspace_root" ]; then
+      "$INSTALL_DIR/.venv/bin/macro-agent" init --workspace "${USER_HOME:-$HOME}/DataAgentWorkspace" --pending-onboarding || true
+    fi
+  fi
+fi
+mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+cat > "$APP_DIR/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Data Agent</string><key>CFBundleIdentifier</key><string>com.local.macro-data-agent</string><key>CFBundleName</key><string>Data Agent</string><key>CFBundleVersion</key><string>0.1.0</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>
+PLIST
+printf '#!/usr/bin/env bash\nexec "%s/run_data_agent.command"\n' "$INSTALL_DIR" > "$APP_DIR/Contents/MacOS/Data Agent"
+chmod +x "$APP_DIR/Contents/MacOS/Data Agent"
+mkdir -p /usr/local/bin 2>/dev/null || true
+if [ -w /usr/local/bin ]; then printf '#!/usr/bin/env bash\nexec "%s/run_data_agent.command" "$@"\n' "$INSTALL_DIR" > /usr/local/bin/data_agent && chmod +x /usr/local/bin/data_agent; fi
+exit 0
