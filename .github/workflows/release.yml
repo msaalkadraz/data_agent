@@ -46,7 +46,7 @@ jobs:
             dist_win/DataAgent-Portable-x64.exe
 
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -76,6 +76,7 @@ jobs:
 
   publish-release:
     needs: [build-windows, build-macos]
+    if: ${{ !cancelled() && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
