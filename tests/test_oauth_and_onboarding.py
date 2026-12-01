@@ -402,3 +402,73 @@ def test_openai_token_error_message_and_gemini_client_persistence(tmp_path: Path
         raise AssertionError("Expected ValueError for non-ASCII API key")
     except ValueError as exc:
         assert "Geçersiz API anahtarı biçimi" in str(exc)
+
+
+def test_openai_429_rate_limit_cascade_and_insufficient_quota(monkeypatch) -> None:
+    attempted_models: list[str] = []
+    slept: list[float] = []
+    monkeypatch.setattr(prov_mod.time, "sleep", lambda s: slept.append(s))
+
+    class FakeRateLimitClient:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url: str, headers=None, json=None):
+            m = (json or {}).get("model", "")
+            attempted_models.append(m)
+            if m == "gpt-4.1-nano" and attempted_models.count("gpt-4.1-nano") >= 2:
+                return _DummyResponse({"choices": [{"message": {"content": "OK_OPENAI_FAILOVER"}}]})
+            return _DummyResponse(
+                {"error": {"message": "Rate limit reached", "type": "requests", "code": "rate_limit_exceeded"}},
+                status_code=429,
+            )
+
+    monkeypatch.setattr(prov_mod.httpx, "Client", FakeRateLimitClient)
+    out = LLMClient(LLMConfig(provider="openai", model="gpt-4.1-mini", api_key="sk-test-123")).complete_text(
+        "sys", "hi"
+    )
+    assert out == "OK_OPENAI_FAILOVER"
+    assert "gpt-4o-mini" in attempted_models
+    assert slept == [1.5]
+
+    quota_calls: list[str] = []
+
+    class FakeQuotaClient:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url: str, headers=None, json=None):
+            quota_calls.append((json or {}).get("model", ""))
+            return _DummyResponse(
+                {
+                    "error": {
+                        "message": "You exceeded your current quota, please check your plan and billing details.",
+                        "type": "insufficient_quota",
+                        "code": "insufficient_quota",
+                    }
+                },
+                status_code=429,
+            )
+
+    monkeypatch.setattr(prov_mod.httpx, "Client", FakeQuotaClient)
+    try:
+        LLMClient(LLMConfig(provider="openai", api_key="sk-test-123")).complete_text("sys", "hi")
+        raise AssertionError("Expected ValueError for insufficient_quota")
+    except ValueError as exc:
+        msg = str(exc)
+        assert "insufficient_quota" in msg
+        assert "ChatGPT Plus" in msg
+        assert "Google Gemini" in msg
+    assert len(quota_calls) == 1

@@ -93,6 +93,24 @@ def validate_api_key_format(raw_key: str | None) -> str:
     return clean
 
 
+def _parse_openai_error(resp: httpx.Response) -> tuple[str, str]:
+    """Extract (code, message) from an OpenAI-compatible HTTP error response."""
+    err_code = ""
+    err_msg = ""
+    try:
+        data = resp.json()
+        if isinstance(data, dict):
+            err = data.get("error")
+            if isinstance(err, dict):
+                err_code = str(err.get("code") or err.get("type") or "").strip()
+                err_msg = str(err.get("message") or "").strip()
+            elif err:
+                err_msg = str(err).strip()
+    except Exception:
+        err_msg = (getattr(resp, "text", "") or "").strip()[:300]
+    return err_code, err_msg
+
+
 def _extract_json_block(text: str) -> dict[str, Any]:
     raw = text.strip()
     fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", raw, re.IGNORECASE)
@@ -222,46 +240,107 @@ class LLMClient:
                     headers["api-key"] = api_key
                 else:
                     headers["Authorization"] = f"Bearer {api_key}"
-            payload = {
-                "model": model,
-                "temperature": self.config.temperature,
-                "max_tokens": 8192,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-            }
+            candidates_to_try = [model]
+            if provider in {"openai", "openai_oauth"}:
+                for fb in ("gpt-4.1-mini", "gpt-4o-mini", "gpt-4.1-nano"):
+                    if fb not in candidates_to_try:
+                        candidates_to_try.append(fb)
+
+            def _build_payload(target_model: str) -> dict[str, Any]:
+                return {
+                    "model": target_model,
+                    "temperature": self.config.temperature,
+                    "max_tokens": 8192,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                }
+
+            data: dict[str, Any] = {}
             with httpx.Client(timeout=timeout) as client:
-                resp = client.post(url, headers=headers, json=payload)
-                if provider == "openai_oauth" and resp.status_code in {400, 403, 404}:
-                    # Tokens minted with chatgpt.tokens.use.direct may target /v1/responses
-                    resp_path = (
-                        f"{clean_path[:-len('/chat/completions')]}/responses"
-                        if clean_path.endswith("/chat/completions")
-                        else (f"{clean_path}/responses" if clean_path else "/responses")
-                    )
-                    resp_url = urlunsplit((parts.scheme, parts.netloc, resp_path, parts.query, parts.fragment))
-                    resp_payload = {
-                        "model": model,
-                        "instructions": system_prompt,
-                        "input": user_prompt,
-                        "temperature": self.config.temperature,
-                        "max_output_tokens": 8192,
-                    }
-                    r_resp = client.post(resp_url, headers=headers, json=resp_payload)
-                    r_resp.raise_for_status()
-                    r_data = r_resp.json()
-                    output_text = str(r_data.get("output_text") or "").strip()
-                    if output_text:
-                        return output_text
-                    extracted: list[str] = []
-                    for item in r_data.get("output") or []:
-                        for part in item.get("content") or []:
-                            if part.get("text"):
-                                extracted.append(str(part["text"]))
-                    return "\n".join(extracted).strip()
-                resp.raise_for_status()
-                data = resp.json()
+                last_exc: Exception | None = None
+                retryable_candidates = list(candidates_to_try)
+                for attempt in range(2):
+                    next_round: list[str] = []
+                    retry_delay = 1.5
+                    for candidate_model in retryable_candidates:
+                        resp = client.post(url, headers=headers, json=_build_payload(candidate_model))
+                        if resp.status_code < 400:
+                            data = resp.json()
+                            last_exc = None
+                            break
+                        if provider == "openai_oauth" and resp.status_code in {400, 403, 404}:
+                            # Tokens minted with chatgpt.tokens.use.direct may target /v1/responses
+                            resp_path = (
+                                f"{clean_path[:-len('/chat/completions')]}/responses"
+                                if clean_path.endswith("/chat/completions")
+                                else (f"{clean_path}/responses" if clean_path else "/responses")
+                            )
+                            resp_url = urlunsplit(
+                                (parts.scheme, parts.netloc, resp_path, parts.query, parts.fragment)
+                            )
+                            resp_payload = {
+                                "model": candidate_model,
+                                "instructions": system_prompt,
+                                "input": user_prompt,
+                                "temperature": self.config.temperature,
+                                "max_output_tokens": 8192,
+                            }
+                            r_resp = client.post(resp_url, headers=headers, json=resp_payload)
+                            if r_resp.status_code < 400:
+                                r_data = r_resp.json()
+                                output_text = str(r_data.get("output_text") or "").strip()
+                                if output_text:
+                                    return output_text
+                                extracted: list[str] = []
+                                for item in r_data.get("output") or []:
+                                    for part in item.get("content") or []:
+                                        if part.get("text"):
+                                            extracted.append(str(part["text"]))
+                                return "\n".join(extracted).strip()
+                            r_resp.raise_for_status()
+
+                        err_code, err_msg = _parse_openai_error(resp)
+                        if err_code == "insufficient_quota" or "exceeded your current quota" in err_msg.lower():
+                            raise ValueError(
+                                f"OpenAI API kotası yetersiz (429 insufficient_quota): {err_msg or 'API kredisi/bakiyesi yok'}. "
+                                "Not: ChatGPT Plus aboneliği OpenAI API bakiyesi içermez — "
+                                "platform.openai.com/settings/organization/billing üzerinden kredi yükleyin veya "
+                                "Abonelik (BYOK) sekmesinden Google Gemini (API Key) sağlayıcısına geçin."
+                            )
+                        if resp.status_code == 404 and provider in {"openai", "openai_oauth"}:
+                            last_exc = ValueError(
+                                f"OpenAI model bulunamadı ({candidate_model}): {err_msg or 'HTTP 404'}"
+                            )
+                            continue
+                        if resp.status_code in {429, 500, 502, 503, 504}:
+                            raw_ra = (getattr(resp, "headers", None) or {}).get("retry-after")
+                            if raw_ra:
+                                try:
+                                    retry_delay = min(max(float(raw_ra), 0.5), 5.0)
+                                except Exception:
+                                    pass
+                            last_exc = ValueError(
+                                f"OpenAI hız limiti veya geçici sunucu hatası (HTTP {resp.status_code}"
+                                f"{f' {err_code}' if err_code else ''}): {err_msg or 'Bir süre sonra tekrar deneyin.'}"
+                            )
+                            next_round.append(candidate_model)
+                            continue
+                        if err_msg:
+                            raise ValueError(
+                                f"OpenAI API hatası (HTTP {resp.status_code}"
+                                f"{f' {err_code}' if err_code else ''}): {err_msg}"
+                            )
+                        resp.raise_for_status()
+                    if last_exc is None:
+                        break
+                    if not next_round or attempt == 1:
+                        raise last_exc
+                    retryable_candidates = next_round
+                    time.sleep(retry_delay)
+                if last_exc is not None:
+                    raise last_exc
             choices = data.get("choices") or []
             return str(((choices[0] if choices else {}).get("message") or {}).get("content", "")).strip()
 
