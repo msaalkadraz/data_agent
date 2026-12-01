@@ -262,7 +262,15 @@ class OAuthFlowManager:
 
         session = self._pending.pop(matched_key)
         spec = OAUTH_PROVIDERS[session.provider]
-        exchange_client_id = issued_client_id.strip() or session.client_id
+        clean_issued = issued_client_id.strip()
+        exchange_client_id = clean_issued or session.client_id
+        if (
+            session.provider == "openai_oauth"
+            and clean_issued
+            and clean_issued != str(spec["default_client_id"])
+        ):
+            # Persist issued client_id before exchange per OpenAI SIWC guidance so invalid_grant retries reuse it.
+            self.db.set_setting("_global", "openai_issued_client_id", clean_issued)
 
         form_data: dict[str, str] = {
             "grant_type": "authorization_code",
@@ -284,23 +292,29 @@ class OAuthFlowManager:
             )
             if resp.status_code >= 400:
                 err_code, err_desc = _extract_oauth_error_detail(resp)
+                if session.provider == "openai_oauth" and err_code == "invalid_client":
+                    self.db.set_setting("_global", "openai_issued_client_id", "")
+                client_prefix = exchange_client_id[:10] if exchange_client_id else "none"
+                safe_desc = err_desc.replace("\n", " ").strip()[:240]
                 self.secrets.guard.audit(
                     "OAUTH_TOKEN_ERROR",
                     f"{session.provider} token exchange failed: status={resp.status_code} "
-                    f"err={err_code or 'unknown'} issued_client={bool(issued_client_id.strip())}",
+                    f"err={err_code or 'unknown'} desc={safe_desc} "
+                    f"issued_client={bool(clean_issued)} client_prefix={client_prefix} "
+                    f"redirect_uri={session.redirect_uri}",
                 )
                 if session.provider == "openai_oauth" and err_code == "invalid_client":
                     raise ValueError(
-                        f"OpenAI OAuth token değişimi 'invalid_client' döndürdü (HTTP {resp.status_code}). "
+                        f"OpenAI OAuth token değişimi 'invalid_client' döndürdü (HTTP {resp.status_code}: {safe_desc}). "
                         "OpenAI hesabınız/bölgeniz dinamik 3. taraf istemci token değişimini onaylamamış olabilir "
                         "(onaylı bir 'oaiapp_...' Client ID girin veya sağlayıcı olarak 'OpenAI (ChatGPT API Key)' seçip 'sk-...' kullanın)."
                     )
                 if session.provider == "gemini_oauth" and "client_secret" in err_desc.lower():
                     raise ValueError(
-                        f"Google OAuth token hatası ({err_code or resp.status_code}): {err_desc}. "
+                        f"Google OAuth token hatası ({err_code or resp.status_code}): {safe_desc}. "
                         "Desktop app için Client Secret gereklidir ('client_secret_*.json' yükleyin veya Client Secret girin)."
                     )
-                raise ValueError(f"OAuth token hatası ({err_code or resp.status_code}): {err_desc}")
+                raise ValueError(f"OAuth token hatası ({err_code or resp.status_code}): {safe_desc}")
             token_data = resp.json()
 
         access_token = str(token_data.get("access_token") or "")

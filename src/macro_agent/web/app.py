@@ -472,10 +472,16 @@ def create_app(runtime: WorkspaceRuntime, *, start_daemon: bool = False) -> Fast
                 or ""
             ).strip()
             if not resolved_client_id:
-                for qv in q_map.values():
+                for qk, qv in q_map.items():
+                    if qk in {"code", "state", "error", "error_description"}:
+                        continue
                     if str(qv).strip().startswith(("oaiapp_", "app_")):
                         resolved_client_id = str(qv).strip()
                         break
+            svc.guard.audit(
+                "OAUTH_CALLBACK_RX",
+                f"Callback keys={sorted(q_map.keys())} client_prefix={(resolved_client_id[:10] if resolved_client_id else 'none')}",
+            )
             res = svc.oauth.exchange_callback(state=state, code=code, issued_client_id=resolved_client_id)
             payload_js = json.dumps({"type": "macro_oauth_done", **res}, ensure_ascii=False)
             email = html.escape(res.get("account_email") or res.get("provider") or "OAuth")

@@ -310,6 +310,10 @@ def test_openai_token_error_message_and_gemini_client_persistence(tmp_path: Path
             token_requests.append({"url": url, "data": payload, "headers": dict(headers or {})})
             if payload.get("client_id") == "dynamic_agent_client":
                 return _DummyResponse({"error": "invalid_client"}, status_code=400)
+            if payload.get("client_id") == "oaiapp_retry_888":
+                return _DummyResponse(
+                    {"error": "invalid_grant", "error_description": "Code already used"}, status_code=400
+                )
             if payload.get("grant_type") == "refresh_token":
                 return _DummyResponse({"access_token": "refreshed_tok", "expires_in": 3600})
             if "chat/completions" in url:
@@ -344,11 +348,22 @@ def test_openai_token_error_message_and_gemini_client_persistence(tmp_path: Path
         # When OpenAI returns 400 invalid_client at /oauth/token, surface actionable message & postMessage
         client.post(f"/api/oauth/{cid}/disconnect", json={"provider": "openai_oauth"})
         st_fail = client.post(f"/api/oauth/{cid}/start", json={"provider": "openai_oauth"}).json()
-        cb_fail = client.get("/api/oauth/callback", params={"state": st_fail["state"], "code": "c_fail"})
+        cb_fail = client.get("/api/oauth/callback", params={"state": st_fail["state"], "code": "app_code_not_client"})
         assert cb_fail.status_code == 400
         assert "invalid_client" in cb_fail.text
         assert "macro_oauth_error" in cb_fail.text
         assert "OpenAI (ChatGPT API Key)" in cb_fail.text
+
+        # When OpenAI returns invalid_grant with an issued client_id, retain issued client_id for retry
+        st_retry1 = client.post(f"/api/oauth/{cid}/start", json={"provider": "openai_oauth"}).json()
+        cb_retry1 = client.get(
+            "/api/oauth/callback",
+            params={"state": st_retry1["state"], "code": "c_ig", "client_id": "oaiapp_retry_888"},
+        )
+        assert cb_retry1.status_code == 400
+        assert "invalid_grant" in cb_retry1.text
+        st_retry2 = client.post(f"/api/oauth/{cid}/start", json={"provider": "openai_oauth"}).json()
+        assert "client_id=oaiapp_retry_888" in st_retry2["auth_url"]
 
         # Importing Google OAuth JSON persists Desktop Client ID & Secret for subsequent 1-click starts
         google_json = json.dumps(
