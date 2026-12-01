@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -116,7 +117,13 @@ class LLMClient:
                 )
             clean_model = model.removeprefix("models/")
             candidates_to_try = [clean_model]
-            for fb in ("gemini-3.8-flash", "gemini-flash-latest", "gemini-3-flash-preview"):
+            for fb in (
+                "gemini-3.8-flash",
+                "gemini-flash-latest",
+                "gemini-3-flash-preview",
+                "gemini-3.1-flash-lite",
+                "gemini-flash-lite-latest",
+            ):
                 if fb not in candidates_to_try:
                     candidates_to_try.append(fb)
 
@@ -137,24 +144,40 @@ class LLMClient:
             data: dict[str, Any] = {}
             with httpx.Client(timeout=timeout) as client:
                 last_exc: Exception | None = None
-                for idx, candidate_model in enumerate(candidates_to_try):
-                    url = f"{base_url}/models/{candidate_model}:generateContent"
-                    try:
-                        resp = client.post(url, headers=headers, json=payload)
-                        if resp.status_code in {404, 429, 500, 502, 503, 504} and idx + 1 < len(candidates_to_try):
+                retryable_candidates = list(candidates_to_try)
+                for attempt in range(2):
+                    next_round: list[str] = []
+                    for candidate_model in retryable_candidates:
+                        url = f"{base_url}/models/{candidate_model}:generateContent"
+                        try:
+                            resp = client.post(url, headers=headers, json=payload)
+                            if resp.status_code == 404:
+                                try:
+                                    resp.raise_for_status()
+                                except Exception as exc:
+                                    last_exc = exc
+                                continue
+                            if resp.status_code in {429, 500, 502, 503, 504}:
+                                try:
+                                    resp.raise_for_status()
+                                except Exception as exc:
+                                    last_exc = exc
+                                next_round.append(candidate_model)
+                                continue
+                            resp.raise_for_status()
+                            data = resp.json()
+                            last_exc = None
+                            break
+                        except httpx.TimeoutException as exc:
+                            last_exc = exc
+                            next_round.append(candidate_model)
                             continue
-                        resp.raise_for_status()
-                        data = resp.json()
-                        last_exc = None
+                    if last_exc is None:
                         break
-                    except httpx.TimeoutException as exc:
-                        last_exc = exc
-                        if idx + 1 < len(candidates_to_try):
-                            continue
-                        raise
-                    except Exception as exc:
-                        last_exc = exc
-                        raise
+                    if not next_round or attempt == 1:
+                        raise last_exc
+                    retryable_candidates = next_round
+                    time.sleep(1.5)
                 if last_exc is not None:
                     raise last_exc
 

@@ -813,6 +813,36 @@ def test_gemini_default_model_fallback_and_thought_filtering(monkeypatch) -> Non
     assert any("gemini-3.8-flash" in u for u in called_urls)
     assert any("gemini-flash-latest" in u for u in called_urls)
 
+    # Also verify 503/429 cascades through gemini-3.1-flash-lite and retries transient 503
+    called2: list[str] = []
+    slept: list[float] = []
+    monkeypatch.setattr(prov_mod.time, "sleep", lambda s: slept.append(s))
+
+    class FakeClient2:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url: str, headers=None, json=None):
+            called2.append(url)
+            if "gemini-3.1-flash-lite" in url and sum("gemini-3.1-flash-lite" in x for x in called2) >= 2:
+                return FakeResp(200, {"candidates": [{"content": {"parts": [{"text": "OK_RETRY"}]}}]})
+            if "gemini-3.8-flash" in url or "gemini-flash-latest" in url:
+                return FakeResp(429, {"error": {"code": 429}})
+            return FakeResp(503, {"error": {"code": 503}})
+
+    monkeypatch.setattr(prov_mod.httpx, "Client", FakeClient2)
+    out2 = LLMClient(LLMConfig(provider="gemini", model="gemini-3.8-flash", api_key="test-key")).complete_text("sys", "usr")
+    assert out2 == "OK_RETRY"
+    assert slept == [1.5]
+    assert any("gemini-3.1-flash-lite" in u for u in called2)
+    assert any("gemini-flash-lite-latest" in u for u in called2)
+
 
 def test_adaptive_document_mirror_layout_avoids_canned_template(tmp_path: Path) -> None:
     from macro_agent.brain.trainer import CompanyTrainer
