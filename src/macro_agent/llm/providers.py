@@ -80,6 +80,19 @@ class LLMConfig:
         return raw.rstrip("/")
 
 
+def validate_api_key_format(raw_key: str | None) -> str:
+    """Return trimmed API key after verifying it is safe ASCII without whitespace/control chars."""
+    clean = (raw_key or "").strip()
+    if not clean:
+        return ""
+    if not clean.isascii() or any(ch.isspace() or ord(ch) < 32 for ch in clean):
+        raise ValueError(
+            "Geçersiz API anahtarı biçimi (Türkçe/ASCII dışı karakter veya boşluk içeriyor). "
+            "Lütfen yalnızca gerçek API anahtarınızı (ör. OpenAI için 'sk-...', Gemini için 'AIza...') yapıştırın."
+        )
+    return clean
+
+
 def _extract_json_block(text: str) -> dict[str, Any]:
     raw = text.strip()
     fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", raw, re.IGNORECASE)
@@ -107,9 +120,10 @@ class LLMClient:
 
         base_url = self.config.resolved_base_url()
         timeout = httpx.Timeout(self.config.timeout_seconds)
+        api_key = validate_api_key_format(self.config.api_key)
 
         if provider in {"gemini", "gemini_oauth"}:
-            if not self.config.api_key:
+            if not api_key:
                 raise ValueError(
                     "Google Gemini OAuth oturumu bağlı değil."
                     if provider == "gemini_oauth"
@@ -129,9 +143,9 @@ class LLMClient:
 
             headers = {"Content-Type": "application/json"}
             if provider == "gemini_oauth":
-                headers["Authorization"] = f"Bearer {self.config.api_key}"
+                headers["Authorization"] = f"Bearer {api_key}"
             else:
-                headers["x-goog-api-key"] = self.config.api_key
+                headers["x-goog-api-key"] = api_key
             payload = {
                 "systemInstruction": {"parts": [{"text": system_prompt}]},
                 "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -189,7 +203,7 @@ class LLMClient:
             return "\n".join(text_parts).strip()
 
         if provider in {"openai", "openai_oauth", "azure"}:
-            if not self.config.api_key and provider in {"openai", "openai_oauth"}:
+            if not api_key and provider in {"openai", "openai_oauth"}:
                 raise ValueError(
                     "OpenAI OAuth oturumu bağlı değil."
                     if provider == "openai_oauth"
@@ -203,11 +217,11 @@ class LLMClient:
             else:
                 url = base_url
             headers = {"Content-Type": "application/json"}
-            if self.config.api_key:
+            if api_key:
                 if "openai.azure.com" in url:
-                    headers["api-key"] = self.config.api_key
+                    headers["api-key"] = api_key
                 else:
-                    headers["Authorization"] = f"Bearer {self.config.api_key}"
+                    headers["Authorization"] = f"Bearer {api_key}"
             payload = {
                 "model": model,
                 "temperature": self.config.temperature,
@@ -252,11 +266,11 @@ class LLMClient:
             return str(((choices[0] if choices else {}).get("message") or {}).get("content", "")).strip()
 
         if provider == "anthropic":
-            if not self.config.api_key:
+            if not api_key:
                 raise ValueError("Anthropic API anahtarı yapılandırılmamış.")
             url = f"{base_url}/messages"
             headers = {
-                "x-api-key": self.config.api_key,
+                "x-api-key": api_key,
                 "anthropic-version": "2023-06-01",
                 "Content-Type": "application/json",
             }

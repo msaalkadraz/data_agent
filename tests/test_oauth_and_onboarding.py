@@ -383,3 +383,22 @@ def test_openai_token_error_message_and_gemini_client_persistence(tmp_path: Path
         gem_start = client.post(f"/api/oauth/{cid}/start", json={"provider": "gemini_oauth"})
         assert gem_start.status_code == 200
         assert "777.apps.googleusercontent.com" in gem_start.json()["auth_url"]
+
+        # Non-ASCII pasted text (e.g. Turkish 'İpucu...') is rejected upfront instead of crashing HTTP Bearer headers
+        bad_key_resp = client.post(
+            f"/api/llm/{cid}",
+            json={"provider": "openai", "api_key": "İpucu: yanlış metin"},
+        )
+        assert bad_key_resp.status_code == 400
+        assert "ASCII" in bad_key_resp.json()["detail"]
+
+        # Deleting oauth key slot works cleanly too
+        del_oauth_key = client.delete(f"/api/secrets/{cid}/llm_api_key_openai_oauth")
+        assert del_oauth_key.status_code == 200
+
+    # Even if an old vault stored non-ASCII text, LLMClient raises readable ValueError instead of UnicodeEncodeError
+    try:
+        LLMClient(LLMConfig(provider="openai", api_key="İpucu...")).complete_text("sys", "hi")
+        raise AssertionError("Expected ValueError for non-ASCII API key")
+    except ValueError as exc:
+        assert "Geçersiz API anahtarı biçimi" in str(exc)

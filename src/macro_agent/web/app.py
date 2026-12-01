@@ -27,7 +27,7 @@ from macro_agent.brain.voice_analyzer import load_voice_dna
 from macro_agent.connectors.db import StateDB
 from macro_agent.connectors.site_detector import detect_website_source
 from macro_agent.llm.oauth import OAUTH_PROVIDERS, OAuthFlowManager, parse_google_oauth_client_json
-from macro_agent.llm.providers import SUPPORTED_PROVIDERS, LLMClient
+from macro_agent.llm.providers import SUPPORTED_PROVIDERS, LLMClient, validate_api_key_format
 from macro_agent.llm.secrets import SecretStore
 from macro_agent.notify.channels import EventHub
 from macro_agent.notify.dispatcher import NotificationDispatcher
@@ -1054,7 +1054,11 @@ def create_app(runtime: WorkspaceRuntime, *, start_daemon: bool = False) -> Fast
         if req.clear_api_key:
             svc.secrets.delete_secret(company_id, f"llm_api_key_{provider}")
         elif req.api_key and req.api_key.strip():
-            svc.secrets.set_secret(company_id, f"llm_api_key_{provider}", req.api_key.strip())
+            try:
+                clean_key = validate_api_key_format(req.api_key)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            svc.secrets.set_secret(company_id, f"llm_api_key_{provider}", clean_key)
         return get_llm_settings(company_id)
 
     @app.post("/api/llm/{company_id}/activate", dependencies=[Depends(_check_pin)])
@@ -1097,6 +1101,8 @@ def create_app(runtime: WorkspaceRuntime, *, start_daemon: bool = False) -> Fast
         allowed_keys = {
             "llm_api_key_gemini",
             "llm_api_key_openai",
+            "llm_api_key_openai_oauth",
+            "llm_api_key_gemini_oauth",
             "llm_api_key_anthropic",
             "llm_api_key_azure",
             "llm_api_key",
