@@ -410,6 +410,7 @@
             <strong data-i18n="oauthPanelTitle">OAuth 2.0 ile Güvenli AI Girişi (PKCE)</strong>
             <div id="oauthStatusBox" class="muted" style="margin:6px 0 10px;">Durum yükleniyor...</div>
             <div class="row-flex" style="margin-bottom:8px;">
+              <input type="text" id="tabOpenAiClientId" style="max-width:260px;" placeholder="Opsiyonel OpenAI Client ID (oaiapp_...)" />
               <button class="btn btn-accent btn-sm" id="btnTabOpenAiOAuth" data-i18n="btnOpenAiOAuth">🔐 OpenAI ile OAuth Giriş Yap</button>
               <button class="btn btn-outline btn-sm" id="btnTabDisconnectOAuth" data-i18n="btnOAuthDisconnect">OAuth Bağlantısını Kes</button>
             </div>
@@ -524,6 +525,7 @@
           Tarayıcı üzerinden OAuth 2.0 PKCE ile güvenli giriş yapabilir veya kendi API anahtarınızı / yerel Ollama'yı seçebilirsiniz.
         </p>
         <div class="row-flex" style="margin-bottom:10px;">
+          <input type="text" id="obOpenAiClientId" style="max-width:260px;" placeholder="Opsiyonel OpenAI Client ID (oaiapp_...)" />
           <button class="btn btn-accent btn-sm" id="btnObOpenAiOAuth" data-i18n="btnOpenAiOAuth">🔐 OpenAI ile OAuth Giriş Yap</button>
         </div>
         <div class="form-grid" style="margin-bottom:8px;">

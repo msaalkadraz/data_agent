@@ -434,13 +434,25 @@ def create_app(runtime: WorkspaceRuntime, *, start_daemon: bool = False) -> Fast
         if error:
             safe_err = html.escape(error)
             safe_desc = html.escape(error_description)
+            is_invalid_client = (
+                error.strip().lower() == "invalid_client" or "generic_3p" in error_description.lower()
+            )
+            help_html = (
+                "<p style='color:#475569;font-size:13px;'><b>OpenAI OAuth (<code>invalid_client</code> / <code>generic_3p</code>):</b> "
+                "OpenAI veya ChatGPT hesap/organizasyon politikası bu istemciyi engelliyor olabilir. "
+                "Onaylı bir <code>oaiapp_...</code> İstemci ID'niz varsa AI Kurulumu ekranındaki <b>Opsiyonel OpenAI Client ID</b> "
+                "alanına girin; yoksa sağlayıcı olarak <b>OpenAI (ChatGPT API Key)</b> seçip <code>sk-...</code> anahtarınızı kullanın. "
+                "(Google Gemini OAuth kullanıyorsanız Client ID'nizin aktif bir <b>Desktop app</b> kimliği olduğundan emin olun.)</p>"
+                if is_invalid_client
+                else "<p style='color:#475569;font-size:13px;'>Google Cloud Console'da <b>Test users</b> listesine Gmail "
+                "adresinizi eklediğinizden ve istemci tipinin <b>Desktop app</b> (veya Web app ise redirect URI'nin "
+                "<code>http://127.0.0.1:8765/api/oauth/callback</code>) olduğundan emin olun.</p>"
+            )
             return HTMLResponse(
                 f"<html><body style='font-family:sans-serif;padding:24px;'>"
                 f"<h2>OAuth Girişi İptal Edildi veya Engellendi</h2>"
                 f"<p><strong>{safe_err}</strong> {safe_desc}</p>"
-                f"<p style='color:#475569;font-size:13px;'>Google Cloud Console'da <b>Test users</b> listesine Gmail "
-                f"adresinizi eklediğinizden ve istemci tipinin <b>Desktop app</b> (veya Web app ise redirect URI'nin "
-                f"<code>http://127.0.0.1:8765/api/oauth/callback</code>) olduğundan emin olun.</p>"
+                f"{help_html}"
                 f"<script>if(window.opener){{window.opener.postMessage({{type:'macro_oauth_error',error:{json.dumps(error)}}},'*');}}</script>"
                 f"</body></html>",
                 status_code=400,

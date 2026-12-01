@@ -219,6 +219,33 @@ class LLMClient:
             }
             with httpx.Client(timeout=timeout) as client:
                 resp = client.post(url, headers=headers, json=payload)
+                if provider == "openai_oauth" and resp.status_code in {400, 403, 404}:
+                    # Tokens minted with chatgpt.tokens.use.direct may target /v1/responses
+                    resp_path = (
+                        f"{clean_path[:-len('/chat/completions')]}/responses"
+                        if clean_path.endswith("/chat/completions")
+                        else (f"{clean_path}/responses" if clean_path else "/responses")
+                    )
+                    resp_url = urlunsplit((parts.scheme, parts.netloc, resp_path, parts.query, parts.fragment))
+                    resp_payload = {
+                        "model": model,
+                        "instructions": system_prompt,
+                        "input": user_prompt,
+                        "temperature": self.config.temperature,
+                        "max_output_tokens": 8192,
+                    }
+                    r_resp = client.post(resp_url, headers=headers, json=resp_payload)
+                    r_resp.raise_for_status()
+                    r_data = r_resp.json()
+                    output_text = str(r_data.get("output_text") or "").strip()
+                    if output_text:
+                        return output_text
+                    extracted: list[str] = []
+                    for item in r_data.get("output") or []:
+                        for part in item.get("content") or []:
+                            if part.get("text"):
+                                extracted.append(str(part["text"]))
+                    return "\n".join(extracted).strip()
                 resp.raise_for_status()
                 data = resp.json()
             choices = data.get("choices") or []

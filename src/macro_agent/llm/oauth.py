@@ -8,6 +8,7 @@ import hmac
 import json
 import secrets
 import time
+import uuid
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
@@ -24,7 +25,7 @@ OAUTH_PROVIDERS: dict[str, dict[str, Any]] = {
         "auth_url": "https://auth.openai.com/api/accounts/authorize",
         "token_url": "https://auth.openai.com/api/accounts/oauth/token",
         "default_client_id": "dynamic_agent_client",
-        "scopes": "openid profile email offline_access",
+        "scopes": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
         "resource": "https://api.openai.com/v1",
         "default_model": "gpt-4.1-mini",
     },
@@ -122,6 +123,15 @@ class OAuthFlowManager:
         for k in expired:
             del self._pending[k]
 
+    def _get_or_create_openai_host_id(self) -> str:
+        """Return a stable installation UUID URN required by OpenAI SIWC dynamic clients."""
+        existing = str(self.db.get_setting("_global", "openai_oauth_host_id", "") or "").strip()
+        if existing:
+            return existing
+        host_id = f"urn:uuid:{uuid.uuid4()}"
+        self.db.set_setting("_global", "openai_oauth_host_id", host_id)
+        return host_id
+
     def start_flow(
         self,
         *,
@@ -136,7 +146,18 @@ class OAuthFlowManager:
             raise ValueError(f"Desteklenmeyen OAuth sağlayıcısı: {provider}")
 
         spec = OAUTH_PROVIDERS[provider]
-        effective_client_id = client_id.strip() or str(spec["default_client_id"])
+        explicit_client_id = client_id.strip()
+        if provider == "openai_oauth" and explicit_client_id.startswith("sk-"):
+            raise ValueError(
+                "Geçersiz OpenAI OAuth Client ID: 'sk-...' bir API anahtarıdır, OAuth Client ID değildir. "
+                "API anahtarınız varsa sağlayıcı olarak 'OpenAI (ChatGPT API Key)' seçin."
+            )
+        reused_client_id = (
+            str(self.db.get_setting("_global", "openai_issued_client_id", "") or "").strip()
+            if provider == "openai_oauth"
+            else ""
+        )
+        effective_client_id = explicit_client_id or reused_client_id or str(spec["default_client_id"])
         if not effective_client_id:
             raise ValueError(
                 "Google Gemini OAuth için Google Cloud Console'dan alınan Masaüstü Uygulaması Client ID gereklidir."
@@ -161,7 +182,10 @@ class OAuthFlowManager:
             "code_challenge_method": "S256",
         }
         if provider == "openai_oauth":
-            params["agent_name_hint"] = "MacroReportAgent"
+            params["ext_agent_host_id"] = self._get_or_create_openai_host_id()
+            params["nonce"] = secrets.token_urlsafe(24)
+            if effective_client_id == str(spec["default_client_id"]):
+                params["agent_name_hint"] = "MacroReportAgent"
             if spec["resource"]:
                 params["resource"] = spec["resource"]
         elif provider == "gemini_oauth":
@@ -222,6 +246,8 @@ class OAuthFlowManager:
 
         expires_in = int(token_data.get("expires_in") or 3600)
         final_client_id = str(token_data.get("client_id") or exchange_client_id)
+        if session.provider == "openai_oauth" and final_client_id and final_client_id != str(spec["default_client_id"]):
+            self.db.set_setting("_global", "openai_issued_client_id", final_client_id)
         account_email = _decode_jwt_email(str(token_data.get("id_token") or ""))
 
         stored_payload = {
@@ -329,4 +355,6 @@ class OAuthFlowManager:
     def disconnect(self, company_id: str, provider: str) -> None:
         cid = CompanyProfile.validate_slug(company_id)
         self.secrets.delete_secret(cid, f"oauth_tokens_{provider}")
+        if provider == "openai_oauth":
+            self.db.set_setting("_global", "openai_issued_client_id", "")
         self.secrets.guard.audit("OAUTH_DISCONNECT", f"Disconnected {provider} OAuth for '{cid}'")

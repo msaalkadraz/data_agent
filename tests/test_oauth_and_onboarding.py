@@ -196,3 +196,91 @@ def test_oauth_pkce_flow_refresh_and_llm_bearer(tmp_path: Path, monkeypatch) -> 
         )
         assert imp_warn.status_code == 200
         assert "redirect_uris" in imp_warn.json()["warning"]
+
+
+def test_openai_siwc_parameters_reuse_and_responses_fallback(tmp_path: Path, monkeypatch) -> None:
+    ws = tmp_path / "openai_siwc_ws"
+    rt = init_workspace(ws, write_pointer_in_project=False, onboarding_completed=True)
+    app = create_app(rt, start_daemon=False)
+
+    calls: list[dict] = []
+
+    class FakeSiwcHttpClient:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url: str, data=None, headers=None, json=None):
+            calls.append({"url": url, "data": dict(data or {}), "json": json})
+            if "oauth/token" in url:
+                return _DummyResponse(
+                    {
+                        "access_token": "siwc_tok_abc",
+                        "refresh_token": "siwc_ref_xyz",
+                        "expires_in": 3600,
+                        "client_id": "oaiapp_persisted_900",
+                    }
+                )
+            if url.endswith("/chat/completions"):
+                return _DummyResponse({"error": "scope restricted"}, status_code=403)
+            if url.endswith("/responses"):
+                return _DummyResponse({"output_text": "Responses API OK"})
+            raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr(oauth_mod.httpx, "Client", FakeSiwcHttpClient)
+    monkeypatch.setattr(prov_mod.httpx, "Client", FakeSiwcHttpClient)
+
+    with TestClient(app) as client:
+        cid = client.get("/api/profiles").json()["active_company_id"]
+
+        # Reject sk- API keys entered as OpenAI OAuth Client ID upfront
+        bad_sk = client.post(
+            f"/api/oauth/{cid}/start",
+            json={"provider": "openai_oauth", "client_id": "sk-proj-secret123"},
+        )
+        assert bad_sk.status_code == 400
+        assert "OpenAI (ChatGPT API Key)" in bad_sk.json()["detail"]
+
+        # Initial OpenAI SIWC start sends host_id, nonce, SIWC scopes, and agent_name_hint
+        start1 = client.post(f"/api/oauth/{cid}/start", json={"provider": "openai_oauth"}).json()
+        url1 = start1["auth_url"]
+        assert "client_id=dynamic_agent_client" in url1
+        assert "ext_agent_host_id=urn%3Auuid%3A" in url1
+        assert "nonce=" in url1
+        assert "chatgpt.tokens.use.direct" in url1
+        assert "agent_name_hint=MacroReportAgent" in url1
+
+        cb1 = client.get("/api/oauth/callback", params={"state": start1["state"], "code": "code1"})
+        assert cb1.status_code == 200
+
+        # Subsequent flow reuses issued oaiapp_persisted_900 and omits agent_name_hint
+        start2 = client.post(f"/api/oauth/{cid}/start", json={"provider": "openai_oauth"}).json()
+        url2 = start2["auth_url"]
+        assert "client_id=oaiapp_persisted_900" in url2
+        assert "agent_name_hint=" not in url2
+
+        # Disconnect clears persisted oaiapp_ client_id cleanly
+        client.post(f"/api/oauth/{cid}/disconnect", json={"provider": "openai_oauth"})
+        start3 = client.post(f"/api/oauth/{cid}/start", json={"provider": "openai_oauth"}).json()
+        assert "client_id=dynamic_agent_client" in start3["auth_url"]
+
+        # Callback invalid_client renders targeted generic_3p / API Key guidance
+        err_cb = client.get(
+            "/api/oauth/callback",
+            params={"error": "invalid_client", "error_description": "product: generic_3p"},
+        )
+        assert err_cb.status_code == 400
+        assert "oaiapp_" in err_cb.text
+        assert "OpenAI (ChatGPT API Key)" in err_cb.text
+
+    # OpenAI OAuth /v1/chat/completions 403 falls back cleanly to /v1/responses
+    res = LLMClient(LLMConfig(provider="openai_oauth", api_key="siwc_tok_abc")).complete_text(
+        "sys", "hello"
+    )
+    assert res == "Responses API OK"
+    assert any(c["url"].endswith("/responses") for c in calls)

@@ -1576,7 +1576,10 @@ function setupListeners() {
   // OAuth buttons in Tab 6 + Onboarding Wizard
   document.getElementById("btnTabOpenAiOAuth").addEventListener("click", async () => {
     try {
-      await startOAuthPopup("openai_oauth");
+      await startOAuthPopup(
+        "openai_oauth",
+        document.getElementById("tabOpenAiClientId")?.value.trim() || ""
+      );
     } catch (err) {
       toast(`OpenAI OAuth hatası: ${err.message}`);
     }
@@ -1648,7 +1651,10 @@ function setupListeners() {
 
   document.getElementById("btnObOpenAiOAuth").addEventListener("click", async () => {
     try {
-      await startOAuthPopup("openai_oauth");
+      await startOAuthPopup(
+        "openai_oauth",
+        document.getElementById("obOpenAiClientId")?.value.trim() || ""
+      );
     } catch (err) {
       toast(`OpenAI OAuth hatası: ${err.message}`);
     }
