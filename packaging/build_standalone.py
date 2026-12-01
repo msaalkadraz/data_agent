@@ -71,9 +71,70 @@ def _pyinstaller_common_args(repo_root: Path) -> list[str]:
     for mod in hidden:
         args.extend(["--hidden-import", mod])
 
-    for subpkg in ("macro_agent", "uvicorn", "fastapi", "pdfplumber", "pdfminer", "cryptography", "docx", "docxtpl"):
+    for subpkg in ("macro_agent", "uvicorn", "fastapi", "pdfplumber", "pdfminer", "cryptography", "docx", "docxtpl", "certifi"):
         args.extend(["--collect-submodules", subpkg])
+    for datapkg in ("cryptography", "certifi"):
+        args.extend(["--collect-all", datapkg])
     return args
+
+
+def _has_ssl_symbol(dylib_path: Path, symbol: str = "_SSL_get0_group_name") -> bool:
+    if not dylib_path.exists():
+        return False
+    res = subprocess.run(["nm", "-gU", str(dylib_path)], capture_output=True, text=True)
+    return symbol in res.stdout
+
+
+def _fix_macos_app_bundle(app_bundle: Path) -> None:
+    """Ensure bundled libssl/libcrypto satisfy cryptography _rust.abi3.so and refresh ad-hoc signature."""
+    fw_dir = app_bundle / "Contents" / "Frameworks"
+    target_ssl = fw_dir / "libssl.3.dylib"
+    target_crypto = fw_dir / "libcrypto.3.dylib"
+
+    if target_ssl.exists() and not _has_ssl_symbol(target_ssl):
+        candidates: list[Path] = []
+        try:
+            import cryptography
+
+            croot = Path(cryptography.__file__).resolve().parent
+            for parent in (croot, croot.parent):
+                for name in (".dylibs", "cryptography.libs"):
+                    d = parent / name
+                    if d.exists():
+                        candidates.extend(sorted(d.glob("libssl*.dylib")))
+        except Exception:
+            pass
+        for brew_dir in (Path("/opt/homebrew/opt/openssl@3/lib"), Path("/usr/local/opt/openssl@3/lib")):
+            candidates.append(brew_dir / "libssl.3.dylib")
+
+        replacement_ssl = next((c for c in candidates if _has_ssl_symbol(c)), None)
+        if replacement_ssl is not None:
+            print(f"Replacing outdated {target_ssl} with {replacement_ssl}")
+            fw_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(replacement_ssl, target_ssl)
+            replacement_crypto = replacement_ssl.parent / "libcrypto.3.dylib"
+            if not replacement_crypto.exists():
+                cryptos = sorted(replacement_ssl.parent.glob("libcrypto*.dylib"))
+                if cryptos:
+                    replacement_crypto = cryptos[0]
+            if replacement_crypto.exists():
+                shutil.copy2(replacement_crypto, target_crypto)
+            subprocess.run(["install_name_tool", "-id", "@rpath/libssl.3.dylib", str(target_ssl)], check=False)
+            # Rewrite any hardcoded Cellar/opt path in libssl.3.dylib to @loader_path/libcrypto.3.dylib
+            ot = subprocess.run(["otool", "-L", str(target_ssl)], capture_output=True, text=True)
+            for line in ot.stdout.splitlines()[1:]:
+                dep = line.strip().split(" ", 1)[0]
+                if "libcrypto" in dep and not dep.startswith(("@loader_path", "@rpath")):
+                    subprocess.run(
+                        ["install_name_tool", "-change", dep, "@loader_path/libcrypto.3.dylib", str(target_ssl)],
+                        check=False,
+                    )
+            if target_crypto.exists():
+                subprocess.run(["install_name_tool", "-id", "@rpath/libcrypto.3.dylib", str(target_crypto)], check=False)
+
+    subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app_bundle)], check=False)
+    app_exe = app_bundle / "Contents" / "MacOS" / "Data Agent"
+    subprocess.run([str(app_exe), "--help"], check=True)
 
 
 def build_standalone(repo_root: Path, out_dir: Path, version: str, *, mode: str) -> list[Path]:
@@ -165,6 +226,7 @@ def build_standalone(repo_root: Path, out_dir: Path, version: str, *, mode: str)
         )
         app_bundle = dist_dir / "Data Agent.app"
         assert app_bundle.exists(), f"Missing PyInstaller .app bundle at {app_bundle}"
+        _fix_macos_app_bundle(app_bundle)
 
         pkg_root = work_dir / "pkg_root"
         (pkg_root / "Applications").mkdir(parents=True, exist_ok=True)
