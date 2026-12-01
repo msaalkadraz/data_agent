@@ -83,6 +83,25 @@ def generate_pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
+def _extract_oauth_error_detail(resp: httpx.Response) -> tuple[str, str]:
+    """Extract a readable (error_code, message) tuple from an OAuth HTTP error response."""
+    err_code = ""
+    err_desc = ""
+    try:
+        data = resp.json()
+        if isinstance(data, dict):
+            raw_err = data.get("error")
+            if isinstance(raw_err, dict):
+                err_code = str(raw_err.get("code") or raw_err.get("type") or "").strip()
+                err_desc = str(raw_err.get("message") or "").strip()
+            else:
+                err_code = str(raw_err or "").strip()
+            err_desc = str(data.get("error_description") or data.get("message") or err_desc).strip()
+    except Exception:
+        err_desc = (getattr(resp, "text", "") or "").strip()[:300]
+    return err_code, err_desc or f"HTTP {resp.status_code}"
+
+
 def _decode_jwt_email(id_token: str) -> str:
     try:
         parts = id_token.split(".")
@@ -132,6 +151,21 @@ class OAuthFlowManager:
         self.db.set_setting("_global", "openai_oauth_host_id", host_id)
         return host_id
 
+    def save_gemini_client_credentials(
+        self,
+        company_id: str,
+        client_id: str,
+        client_secret: str = "",
+    ) -> None:
+        """Persist user-supplied Google Cloud Desktop OAuth credentials safely for reuse."""
+        cid = CompanyProfile.validate_slug(company_id)
+        clean_id = client_id.strip()
+        clean_secret = client_secret.strip()
+        if clean_id:
+            self.db.set_setting("_global", "gemini_oauth_client_id", clean_id)
+        if clean_secret:
+            self.secrets.set_secret(cid, "gemini_oauth_client_secret", clean_secret)
+
     def start_flow(
         self,
         *,
@@ -147,26 +181,35 @@ class OAuthFlowManager:
 
         spec = OAUTH_PROVIDERS[provider]
         explicit_client_id = client_id.strip()
+        explicit_secret = client_secret.strip()
         if provider == "openai_oauth" and explicit_client_id.startswith("sk-"):
             raise ValueError(
                 "Geçersiz OpenAI OAuth Client ID: 'sk-...' bir API anahtarıdır, OAuth Client ID değildir. "
                 "API anahtarınız varsa sağlayıcı olarak 'OpenAI (ChatGPT API Key)' seçin."
             )
-        reused_client_id = (
-            str(self.db.get_setting("_global", "openai_issued_client_id", "") or "").strip()
-            if provider == "openai_oauth"
-            else ""
-        )
+        reused_client_id = ""
+        effective_secret = explicit_secret
+        if provider == "openai_oauth":
+            reused_client_id = str(self.db.get_setting("_global", "openai_issued_client_id", "") or "").strip()
+        elif provider == "gemini_oauth":
+            reused_client_id = str(self.db.get_setting("_global", "gemini_oauth_client_id", "") or "").strip()
+            if not effective_secret:
+                effective_secret = str(self.secrets.get_secret(cid, "gemini_oauth_client_secret") or "").strip()
+
         effective_client_id = explicit_client_id or reused_client_id or str(spec["default_client_id"])
         if not effective_client_id:
             raise ValueError(
-                "Google Gemini OAuth için Google Cloud Console'dan alınan Masaüstü Uygulaması Client ID gereklidir."
+                "Google Gemini OAuth için Google Cloud Console'dan alınan Masaüstü Uygulaması Client ID gereklidir "
+                "(veya 'Google OAuth JSON Yükle' ile client_secret_*.json yükleyin; Cloud Console istemiyorsanız "
+                "'Google Gemini (API Key)' seçeneğini kullanın)."
             )
-        if provider == "gemini_oauth" and ".apps.googleusercontent.com" not in effective_client_id:
-            raise ValueError(
-                "Geçersiz Google OAuth Client ID: Değer '.apps.googleusercontent.com' ile bitmelidir "
-                "(API Key veya Proje ID değil). API anahtarınız (AIza...) varsa 'Google Gemini (API Key)' seçin."
-            )
+        if provider == "gemini_oauth":
+            if ".apps.googleusercontent.com" not in effective_client_id:
+                raise ValueError(
+                    "Geçersiz Google OAuth Client ID: Değer '.apps.googleusercontent.com' ile bitmelidir "
+                    "(API Key veya Proje ID değil). API anahtarınız (AIza...) varsa 'Google Gemini (API Key)' seçin."
+                )
+            self.save_gemini_client_credentials(cid, effective_client_id, effective_secret)
 
         self._cleanup_expired()
         verifier, challenge = generate_pkce_pair()
@@ -197,7 +240,7 @@ class OAuthFlowManager:
             provider=provider,
             company_id=cid,
             client_id=effective_client_id,
-            client_secret=client_secret.strip(),
+            client_secret=effective_secret,
             code_verifier=verifier,
             redirect_uri=redirect_uri,
             created_at=time.time(),
@@ -228,6 +271,8 @@ class OAuthFlowManager:
             "client_id": exchange_client_id,
             "code_verifier": session.code_verifier,
         }
+        if spec.get("resource"):
+            form_data["resource"] = str(spec["resource"])
         if session.client_secret:
             form_data["client_secret"] = session.client_secret
 
@@ -237,7 +282,25 @@ class OAuthFlowManager:
                 data=form_data,
                 headers={"Accept": "application/json"},
             )
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                err_code, err_desc = _extract_oauth_error_detail(resp)
+                self.secrets.guard.audit(
+                    "OAUTH_TOKEN_ERROR",
+                    f"{session.provider} token exchange failed: status={resp.status_code} "
+                    f"err={err_code or 'unknown'} issued_client={bool(issued_client_id.strip())}",
+                )
+                if session.provider == "openai_oauth" and err_code == "invalid_client":
+                    raise ValueError(
+                        f"OpenAI OAuth token değişimi 'invalid_client' döndürdü (HTTP {resp.status_code}). "
+                        "OpenAI hesabınız/bölgeniz dinamik 3. taraf istemci token değişimini onaylamamış olabilir "
+                        "(onaylı bir 'oaiapp_...' Client ID girin veya sağlayıcı olarak 'OpenAI (ChatGPT API Key)' seçip 'sk-...' kullanın)."
+                    )
+                if session.provider == "gemini_oauth" and "client_secret" in err_desc.lower():
+                    raise ValueError(
+                        f"Google OAuth token hatası ({err_code or resp.status_code}): {err_desc}. "
+                        "Desktop app için Client Secret gereklidir ('client_secret_*.json' yükleyin veya Client Secret girin)."
+                    )
+                raise ValueError(f"OAuth token hatası ({err_code or resp.status_code}): {err_desc}")
             token_data = resp.json()
 
         access_token = str(token_data.get("access_token") or "")
@@ -320,6 +383,8 @@ class OAuthFlowManager:
             "refresh_token": refresh_tok,
             "client_id": str(info.get("client_id") or spec["default_client_id"]),
         }
+        if spec.get("resource"):
+            form_data["resource"] = str(spec["resource"])
         if info.get("client_secret"):
             form_data["client_secret"] = str(info["client_secret"])
         try:
@@ -342,6 +407,9 @@ class OAuthFlowManager:
     def status_summary(self, company_id: str) -> dict[str, dict[str, Any]]:
         cid = CompanyProfile.validate_slug(company_id)
         out: dict[str, dict[str, Any]] = {}
+        saved_openai_id = str(self.db.get_setting("_global", "openai_issued_client_id", "") or "").strip()
+        saved_gemini_id = str(self.db.get_setting("_global", "gemini_oauth_client_id", "") or "").strip()
+        has_gemini_secret = bool(str(self.secrets.get_secret(cid, "gemini_oauth_client_secret") or "").strip())
         for prov in OAUTH_PROVIDERS:
             info = self.get_token_info(cid, prov)
             out[prov] = {
@@ -349,6 +417,8 @@ class OAuthFlowManager:
                 "account_email": str((info or {}).get("account_email") or ""),
                 "expires_at": int((info or {}).get("expires_at") or 0),
                 "has_refresh_token": bool((info or {}).get("refresh_token")),
+                "configured_client_id": saved_openai_id if prov == "openai_oauth" else saved_gemini_id,
+                "has_client_secret": has_gemini_secret if prov == "gemini_oauth" else False,
             }
         return out
 

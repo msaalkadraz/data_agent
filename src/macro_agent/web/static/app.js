@@ -7,6 +7,8 @@ const state = {
   items: [],
   reports: [],
   llmProvidersStatus: [],
+  geminiClientConfigured: false,
+  openaiClientConfigured: false,
   pin: localStorage.getItem("macro_agent_pin") || "",
   eventSource: null,
 };
@@ -136,7 +138,7 @@ const I18N = {
     btnOpenAiOAuth: "🔐 OpenAI ile OAuth Giriş Yap",
     btnGeminiOAuth: "🔐 Google Gemini ile OAuth Giriş Yap",
     btnImportGoogleJson: "📄 Google OAuth JSON Yükle",
-    oauthHelpHint: "\"Access blocked\" alırsanız: (1) Google Cloud Console → Test users listesine e-postanızı ekleyin; (2) İstemci tipini Desktop app seçin (veya Redirect URI: http://127.0.0.1:8765/api/oauth/callback); (3) Ya da ücretsiz AI Studio API Anahtarı girin.",
+    oauthHelpHint: "Google Gemini OAuth için Google Cloud Desktop Client ID + Client Secret (veya client_secret_*.json) girin; hızlı kurulum için sağlayıcı olarak 'Google Gemini (API Key)' seçip AI Studio anahtarı kullanabilirsiniz. OpenAI OAuth 'invalid_client' veya 400 verirse onaylı oaiapp_... Client ID girin ya da 'OpenAI (ChatGPT API Key)' seçin.",
     btnOAuthDisconnect: "OAuth Bağlantısını Kes",
     obWelcomeTitle: "Hoş Geldiniz — Güvenlik ve AI Kurulumu",
     obStep1Title: "1. Hangi klasörü güvenli klasör yapmak istersiniz?",
@@ -280,7 +282,7 @@ const I18N = {
     btnOpenAiOAuth: "🔐 Sign in with OpenAI OAuth",
     btnGeminiOAuth: "🔐 Sign in with Google Gemini OAuth",
     btnImportGoogleJson: "📄 Import Google OAuth JSON",
-    oauthHelpHint: "If you see 'Access blocked': (1) Add your email under Google Cloud Console → OAuth consent screen → Test users; (2) Use Desktop app client type (or add http://127.0.0.1:8765/api/oauth/callback); (3) Or paste a free Google AI Studio API key.",
+    oauthHelpHint: "Google Gemini OAuth requires a Google Cloud Desktop Client ID + Client Secret (or upload client_secret_*.json); for quick setup without Cloud Console, select 'Google Gemini (API Key)' with an AI Studio key. If OpenAI OAuth returns invalid_client/400, enter an approved oaiapp_... Client ID or use 'OpenAI (ChatGPT API Key)'.",
     btnOAuthDisconnect: "Disconnect OAuth",
     obWelcomeTitle: "Welcome — Secure Folder & AI Setup",
     obStep1Title: "1. Which folder would you like to make your single secure folder?",
@@ -957,10 +959,37 @@ async function loadLlm() {
     : "Kayıtlı harici API anahtarı yok (OAuth/Offline/Ollama kullanılabilir).";
 
   const oauthConns = data.oauth_connections || {};
+  const openAiInfo = oauthConns.openai_oauth || {};
+  const geminiInfo = oauthConns.gemini_oauth || {};
+  state.openaiClientConfigured = Boolean(openAiInfo.configured_client_id);
+  state.geminiClientConfigured = Boolean(geminiInfo.configured_client_id);
+
+  for (const fieldId of ["tabOpenAiClientId", "obOpenAiClientId"]) {
+    const el = document.getElementById(fieldId);
+    if (el && !el.value.trim() && openAiInfo.configured_client_id) {
+      el.value = openAiInfo.configured_client_id;
+    }
+  }
+  for (const fieldId of ["tabGeminiClientId", "obGeminiClientId"]) {
+    const el = document.getElementById(fieldId);
+    if (el && !el.value.trim() && geminiInfo.configured_client_id) {
+      el.value = geminiInfo.configured_client_id;
+    }
+  }
+  for (const fieldId of ["tabGeminiClientSecret", "obGeminiClientSecret"]) {
+    const el = document.getElementById(fieldId);
+    if (el && geminiInfo.has_client_secret) {
+      el.placeholder = "•••• (Kayıtlı — gerekirse yenisini girin)";
+    }
+  }
+
   const oauthLines = Object.entries(oauthConns).map(([prov, info]) => {
     const label = prov === "openai_oauth" ? "OpenAI OAuth" : "Gemini OAuth";
     if (info && info.connected) {
       return `✅ ${label}: ${info.account_email || "Bağlı / Connected"}`;
+    }
+    if (prov === "gemini_oauth" && info && info.configured_client_id) {
+      return `⚪ ${label}: İstemci hazır (giriş bekleniyor)`;
     }
     return `⚪ ${label}: Bağlı değil`;
   });
@@ -988,6 +1017,35 @@ async function startOAuthPopup(provider, clientId = "", clientSecret = "") {
   return res;
 }
 
+async function triggerGeminiOAuth(clientIdFieldId, clientSecretFieldId, statusBoxId) {
+  const cidInput = document.getElementById(clientIdFieldId);
+  const secInput = document.getElementById(clientSecretFieldId);
+  const clientId = (cidInput?.value || "").trim();
+  const clientSecret = (secInput?.value || "").trim();
+
+  if (!clientId && !state.geminiClientConfigured) {
+    if (cidInput) {
+      cidInput.style.borderColor = "#dc2626";
+      cidInput.focus();
+      setTimeout(() => {
+        cidInput.style.borderColor = "";
+      }, 3000);
+    }
+    const statusEl = document.getElementById(statusBoxId);
+    if (statusEl) {
+      statusEl.innerHTML =
+        "⚠️ <b>Gemini OAuth için Client ID gerekli:</b> " +
+        "<a href='https://console.cloud.google.com/apis/credentials' target='_blank' rel='noopener'>Google Cloud Console</a> → " +
+        "<b>Desktop app</b> OAuth JSON dosyasını <b>📄 Google OAuth JSON Yükle</b> ile seçin veya Client ID girin. " +
+        "Cloud Console istemiyorsanız sağlayıcıyı <b>Google Gemini (API Key)</b> yapıp " +
+        "<a href='https://aistudio.google.com/apikey' target='_blank' rel='noopener'>AI Studio</a> anahtarı girin.";
+    }
+    toast("Google Desktop Client ID girin, JSON yükleyin veya Google Gemini (API Key) kullanın.");
+    return;
+  }
+  await startOAuthPopup("gemini_oauth", clientId, clientSecret);
+}
+
 async function handleGoogleJsonImport(fileInput, clientIdFieldId, clientSecretFieldId) {
   if (!fileInput.files || !fileInput.files.length) return;
   const fd = new FormData();
@@ -996,6 +1054,7 @@ async function handleGoogleJsonImport(fileInput, clientIdFieldId, clientSecretFi
   document.getElementById(clientIdFieldId).value = res.client_id || "";
   document.getElementById(clientSecretFieldId).value = res.client_secret || "";
   fileInput.value = "";
+  await loadLlm();
   if (res.warning) {
     toast(`Uyarı: ${res.warning}`);
   } else {
@@ -1586,11 +1645,7 @@ function setupListeners() {
   });
   document.getElementById("btnTabGeminiOAuth").addEventListener("click", async () => {
     try {
-      await startOAuthPopup(
-        "gemini_oauth",
-        document.getElementById("tabGeminiClientId").value.trim(),
-        document.getElementById("tabGeminiClientSecret").value.trim()
-      );
+      await triggerGeminiOAuth("tabGeminiClientId", "tabGeminiClientSecret", "oauthStatusBox");
     } catch (err) {
       toast(`Gemini OAuth hatası: ${err.message}`);
     }
@@ -1662,11 +1717,7 @@ function setupListeners() {
 
   document.getElementById("btnObGeminiOAuth").addEventListener("click", async () => {
     try {
-      await startOAuthPopup(
-        "gemini_oauth",
-        document.getElementById("obGeminiClientId").value.trim(),
-        document.getElementById("obGeminiClientSecret").value.trim()
-      );
+      await triggerGeminiOAuth("obGeminiClientId", "obGeminiClientSecret", "obOAuthStateBox");
     } catch (err) {
       toast(`Gemini OAuth hatası: ${err.message}`);
     }

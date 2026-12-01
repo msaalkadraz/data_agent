@@ -409,7 +409,11 @@ def create_app(runtime: WorkspaceRuntime, *, start_daemon: bool = False) -> Fast
         CompanyProfile.validate_slug(company_id)
         data = await _read_upload_bounded(file, 2 * 1024 * 1024)
         redirect_uri = _canonical_oauth_redirect_uri(request)
-        return parse_google_oauth_client_json(data, expected_redirect_uri=redirect_uri)
+        parsed = parse_google_oauth_client_json(data, expected_redirect_uri=redirect_uri)
+        svc.oauth.save_gemini_client_credentials(
+            company_id, parsed.get("client_id", ""), parsed.get("client_secret", "")
+        )
+        return parsed
 
     @app.post("/api/oauth/{company_id}/start", dependencies=[Depends(_check_pin)])
     def oauth_start(company_id: str, req: OAuthStartReq, request: Request) -> dict[str, Any]:
@@ -425,6 +429,7 @@ def create_app(runtime: WorkspaceRuntime, *, start_daemon: bool = False) -> Fast
 
     @app.get("/api/oauth/callback", response_class=HTMLResponse)
     def oauth_callback(
+        request: Request,
         code: str = Query(default=""),
         state: str = Query(default=""),
         error: str = Query(default=""),
@@ -458,7 +463,20 @@ def create_app(runtime: WorkspaceRuntime, *, start_daemon: bool = False) -> Fast
                 status_code=400,
             )
         try:
-            res = svc.oauth.exchange_callback(state=state, code=code, issued_client_id=client_id)
+            q_map = dict(request.query_params)
+            resolved_client_id = client_id.strip() or str(
+                q_map.get("issued_client_id")
+                or q_map.get("dynamic_client_id")
+                or q_map.get("app_id")
+                or q_map.get("registered_client_id")
+                or ""
+            ).strip()
+            if not resolved_client_id:
+                for qv in q_map.values():
+                    if str(qv).strip().startswith(("oaiapp_", "app_")):
+                        resolved_client_id = str(qv).strip()
+                        break
+            res = svc.oauth.exchange_callback(state=state, code=code, issued_client_id=resolved_client_id)
             payload_js = json.dumps({"type": "macro_oauth_done", **res}, ensure_ascii=False)
             email = html.escape(res.get("account_email") or res.get("provider") or "OAuth")
             return HTMLResponse(
@@ -470,10 +488,15 @@ def create_app(runtime: WorkspaceRuntime, *, start_daemon: bool = False) -> Fast
                 f"</body></html>"
             )
         except Exception as exc:
-            safe_msg = html.escape(str(exc))
+            err_text = str(exc)
+            safe_msg = html.escape(err_text)
             return HTMLResponse(
                 f"<html><body style='font-family:sans-serif;padding:24px;'>"
                 f"<h2 style='color:#b91c1c;'>OAuth Doğrulama Hatası</h2><p>{safe_msg}</p>"
+                f"<p style='color:#475569;font-size:13px;'>İpucu: OpenAI OAuth bu hesapta token vermiyorsa "
+                f"<b>OpenAI (ChatGPT API Key)</b> ile <code>sk-...</code> anahtarı; Google Gemini için "
+                f"<b>Google Gemini (API Key)</b> veya Desktop app <code>client_secret_*.json</code> kullanabilirsiniz.</p>"
+                f"<script>if(window.opener){{window.opener.postMessage({{type:'macro_oauth_error',error:{json.dumps(err_text, ensure_ascii=False)}}},'*');}}</script>"
                 f"</body></html>",
                 status_code=400,
             )
@@ -484,14 +507,18 @@ def create_app(runtime: WorkspaceRuntime, *, start_daemon: bool = False) -> Fast
         raw = req.code_or_url.strip()
         code = raw
         state = req.state.strip()
+        issued_cid = ""
         if raw.startswith(("http://", "https://")) or ("code=" in raw):
             parsed = urlparse(raw if "://" in raw else f"http://127.0.0.1/?{raw.lstrip('?')}")
             qs = parse_qs(parsed.query)
             code = (qs.get("code") or [""])[0]
             state = state or (qs.get("state") or [""])[0]
+            issued_cid = (
+                (qs.get("client_id") or qs.get("issued_client_id") or qs.get("dynamic_client_id") or [""])[0]
+            ).strip()
         if not code or not state:
             raise HTTPException(status_code=400, detail="OAuth 'code' ve 'state' bilgisi eksik.")
-        return svc.oauth.exchange_callback(state=state, code=code)
+        return svc.oauth.exchange_callback(state=state, code=code, issued_client_id=issued_cid)
 
     @app.post("/api/oauth/{company_id}/disconnect", dependencies=[Depends(_check_pin)])
     def oauth_disconnect(company_id: str, req: OAuthDisconnectReq) -> dict[str, Any]:

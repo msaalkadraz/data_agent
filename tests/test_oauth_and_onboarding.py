@@ -284,3 +284,87 @@ def test_openai_siwc_parameters_reuse_and_responses_fallback(tmp_path: Path, mon
     )
     assert res == "Responses API OK"
     assert any(c["url"].endswith("/responses") for c in calls)
+    tok_post = next(c for c in calls if "oauth/token" in c["url"])
+    assert tok_post["data"].get("resource") == "https://api.openai.com/v1"
+
+
+def test_openai_token_error_message_and_gemini_client_persistence(tmp_path: Path, monkeypatch) -> None:
+    ws = tmp_path / "oauth_persist_ws"
+    rt = init_workspace(ws, write_pointer_in_project=False, onboarding_completed=True)
+    app = create_app(rt, start_daemon=False)
+
+    token_requests: list[dict] = []
+
+    class FakeErrAndRefreshClient:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url: str, data=None, headers=None, json=None):
+            payload = dict(data or {})
+            token_requests.append({"url": url, "data": payload, "headers": dict(headers or {})})
+            if payload.get("client_id") == "dynamic_agent_client":
+                return _DummyResponse({"error": "invalid_client"}, status_code=400)
+            if payload.get("grant_type") == "refresh_token":
+                return _DummyResponse({"access_token": "refreshed_tok", "expires_in": 3600})
+            if "chat/completions" in url:
+                return _DummyResponse({"choices": [{"message": {"content": "OK"}}]})
+            return _DummyResponse(
+                {"access_token": "tok_alt_ok", "refresh_token": "rtok_alt", "expires_in": 10}
+            )
+
+    monkeypatch.setattr(oauth_mod.httpx, "Client", FakeErrAndRefreshClient)
+    monkeypatch.setattr(prov_mod.httpx, "Client", FakeErrAndRefreshClient)
+
+    with TestClient(app) as client:
+        cid = client.get("/api/profiles").json()["active_company_id"]
+
+        # Callback receiving alternate query param dynamic_client_id=oaiapp_alt_555 succeeds and passes resource
+        st_alt = client.post(f"/api/oauth/{cid}/start", json={"provider": "openai_oauth"}).json()
+        cb_alt = client.get(
+            "/api/oauth/callback",
+            params={"state": st_alt["state"], "code": "c_alt", "dynamic_client_id": "oaiapp_alt_555"},
+        )
+        assert cb_alt.status_code == 200
+        assert token_requests[-1]["data"]["client_id"] == "oaiapp_alt_555"
+        assert token_requests[-1]["data"]["resource"] == "https://api.openai.com/v1"
+
+        # Verify refresh_token also forwards resource=https://api.openai.com/v1 (expires_in=10 triggers auto-refresh)
+        test_call = client.post(f"/api/llm/{cid}/test")
+        assert test_call.status_code == 200
+        refresh_req = [r for r in token_requests if r["data"].get("grant_type") == "refresh_token"][-1]
+        assert refresh_req["data"]["resource"] == "https://api.openai.com/v1"
+        assert token_requests[-1]["headers"]["Authorization"] == "Bearer refreshed_tok"
+
+        # When OpenAI returns 400 invalid_client at /oauth/token, surface actionable message & postMessage
+        client.post(f"/api/oauth/{cid}/disconnect", json={"provider": "openai_oauth"})
+        st_fail = client.post(f"/api/oauth/{cid}/start", json={"provider": "openai_oauth"}).json()
+        cb_fail = client.get("/api/oauth/callback", params={"state": st_fail["state"], "code": "c_fail"})
+        assert cb_fail.status_code == 400
+        assert "invalid_client" in cb_fail.text
+        assert "macro_oauth_error" in cb_fail.text
+        assert "OpenAI (ChatGPT API Key)" in cb_fail.text
+
+        # Importing Google OAuth JSON persists Desktop Client ID & Secret for subsequent 1-click starts
+        google_json = json.dumps(
+            {"installed": {"client_id": "777.apps.googleusercontent.com", "client_secret": "g_sec_777"}}
+        ).encode("utf-8")
+        imp = client.post(
+            f"/api/oauth/{cid}/import-google-json",
+            files={"file": ("client_secret_777.json", google_json, "application/json")},
+        )
+        assert imp.status_code == 200
+
+        llm_st = client.get(f"/api/llm/{cid}").json()
+        assert llm_st["oauth_connections"]["gemini_oauth"]["configured_client_id"] == "777.apps.googleusercontent.com"
+        assert llm_st["oauth_connections"]["gemini_oauth"]["has_client_secret"] is True
+
+        # Starting gemini_oauth without repeating client_id/client_secret reuses persisted credentials
+        gem_start = client.post(f"/api/oauth/{cid}/start", json={"provider": "gemini_oauth"})
+        assert gem_start.status_code == 200
+        assert "777.apps.googleusercontent.com" in gem_start.json()["auth_url"]
