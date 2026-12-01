@@ -2,6 +2,8 @@
 
 Multi-company, document-taught financial intelligence agent, dynamic website scanner, and corporate `.docx` report generator — jailed inside a single locked `WORKSPACE_ROOT` folder.
 
+Repository: https://github.com/msaalkadraz/data_agent
+
 ## Key Capabilities
 - **Adaptive Style & Brand Mirroring:** Learns tone, prose rhythm, A4 layout variants (`memo_konu` / `titled_essay`), extracted header logos (`extracted_logo.png`), and corporate/chart color palettes directly from your uploaded `.pdf` / `.docx` sample reports.
 - **Grounded Multi-Page Synthesis:** Extracts full institutional articles/tables and produces thorough, multi-page corporate `.docx` reports with source-grounded numerical verification and framed comparison chart panels.
@@ -12,7 +14,7 @@ Multi-company, document-taught financial intelligence agent, dynamic website sca
 
 ## Install Option 1: One-Click Installers (GitHub Releases)
 
-Download from the repository's **Releases** page:
+Download from the [GitHub Releases](https://github.com/msaalkadraz/data_agent/releases) page:
 - **Windows 10 / 11:** Run **`DataAgentSetup-x64.exe`** (or unzip `DataAgent-Windows-Portable-v0.1.0.zip` and double-click `install_windows.bat`). Installs into `%LOCALAPPDATA%\DataAgentApp\`, creates Desktop & Start Menu shortcuts, and adds the `data_agent` CLI command. Requires Python 3.11+.
 - **macOS (Apple Silicon & Intel):** Open **`DataAgentSetup-macOS.pkg`** (right-click → **Open** if unsigned; or unzip `DataAgent-macOS-Portable-v0.1.0.zip` and run `install_macos.command`). Installs `/Applications/MacroDataAgent`, creates `Data Agent.app`, and wires the `data_agent` command. Requires Python 3.11+.
 
@@ -22,10 +24,10 @@ Download from the repository's **Releases** page:
 
 ```bash
 # Install directly from GitHub
-pip install "git+https://github.com/<YOUR_ORG_OR_USER>/<YOUR_REPO>.git"
+pip install "git+https://github.com/msaalkadraz/data_agent.git"
 
 # Or in an isolated environment with pipx
-pipx install "git+https://github.com/<YOUR_ORG_OR_USER>/<YOUR_REPO>.git"
+pipx install "git+https://github.com/msaalkadraz/data_agent.git"
 
 # Launch onboarding & Web GUI (http://127.0.0.1:8765)
 data_agent
@@ -51,7 +53,7 @@ data_agent
 1. **Push this repository to GitHub:**
    ```bash
    cd data_agent_git
-   git remote add origin https://github.com/<YOUR_ORG_OR_USER>/<YOUR_REPO>.git
+   git remote add origin https://github.com/msaalkadraz/data_agent.git
    git push -u origin main
    ```
 
