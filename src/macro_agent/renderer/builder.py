@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import math
 import re
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,6 +26,10 @@ from macro_agent.security.sandbox import WorkspaceGuard
 
 
 def _bundled_template_path() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        frozen_tpl = Path(sys._MEIPASS) / "macro_agent" / "renderer" / "templates" / "default_template.docx"
+        if frozen_tpl.exists():
+            return frozen_tpl
     return Path(__file__).resolve().parent / "templates" / "default_template.docx"
 
 

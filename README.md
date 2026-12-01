@@ -12,11 +12,15 @@ Repository: https://github.com/msaalkadraz/data_agent
 
 ---
 
-## Install Option 1: One-Click Installers (GitHub Releases)
+## Install Option 1: Standalone Single-File Installers (GitHub Releases — No Python Required)
 
 Download from the [GitHub Releases](https://github.com/msaalkadraz/data_agent/releases) page:
-- **Windows 10 / 11:** Run **`DataAgentSetup-x64.exe`** (or unzip `DataAgent-Windows-Portable-v0.1.0.zip` and double-click `install_windows.bat`). Installs into `%LOCALAPPDATA%\DataAgentApp\`, creates Desktop & Start Menu shortcuts, and adds the `data_agent` CLI command. Requires Python 3.11+.
-- **macOS (Apple Silicon & Intel):** Open **`DataAgentSetup-macOS.pkg`** (right-click → **Open** if unsigned; or unzip `DataAgent-macOS-Portable-v0.1.0.zip` and run `install_macos.command`). Installs `/Applications/MacroDataAgent`, creates `Data Agent.app`, and wires the `data_agent` command. Requires Python 3.11+.
+- **Windows 10 / 11 (`.exe`):**
+  - **`DataAgentSetup-x64.exe`**: Standalone single-file Windows installer (bundles Python + all libraries + Desktop/Start Menu shortcuts + `data_agent` PATH entry; no separate Python install or internet needed at install time).
+  - **`DataAgent-Portable-x64.exe`**: Zero-install portable single-file executable.
+- **macOS Apple Silicon & Intel (`.pkg` / `.dmg`):**
+  - **`DataAgentSetup-macOS.pkg`**: Standalone macOS installer placing self-contained **`Data Agent.app`** in `/Applications` + `/usr/local/bin/data_agent` CLI (right-click → **Open** if unsigned; no Homebrew/Python required).
+  - **`DataAgent-macOS.dmg`**: Drag-and-drop macOS disk image containing **`Data Agent.app`**.
 
 ---
 
@@ -57,18 +61,10 @@ data_agent
    git push -u origin main
    ```
 
-2. **Publish Windows & macOS Release Installers (2 ways):**
-   - **Automatic via GitHub Actions (Recommended):** Tag a release and push it; [`.github/workflows/release.yml`](.github/workflows/release.yml) automatically runs on `windows-latest` and `macos-latest`, builds native `DataAgentSetup-x64.exe`, `DataAgentSetup-macOS.pkg`, portable ZIPs, and `SHA256SUMS.txt`, and publishes them to GitHub Releases:
+2. **Publish Standalone Windows & macOS Release Installers (`.exe`, `.pkg`, `.dmg`):**
+   - **Automatic via GitHub Actions (Recommended):** Push a version tag (`v0.1.0`) or manually run the **"Build & Publish Standalone Releases"** workflow in GitHub Actions. [`.github/workflows/release.yml`](.github/workflows/release.yml) compiles self-contained standalone binaries natively on `windows-latest` and `macos-latest` (`DataAgentSetup-x64.exe`, `DataAgent-Portable-x64.exe`, `DataAgentSetup-macOS.pkg`, `DataAgent-macOS.dmg`, plus `SHA256SUMS.txt`) and attaches them automatically to GitHub Releases:
      ```bash
      git tag v0.1.0
      git push origin v0.1.0
      ```
-   - **Prebuilt Local Upload:** The prebuilt installers in `releases/` (`DataAgentSetup-x64.exe`, `DataAgentSetup-macOS.pkg`, portable ZIPs, `SHA256SUMS.txt`) can also be uploaded directly using GitHub CLI or the GitHub web "Draft a new release" UI:
-     ```bash
-     gh release create v0.1.0 ./releases/* --title "Macro Data Agent v0.1.0" --notes "Windows & macOS installers"
-     ```
-
-3. **Rebuild Release Assets Locally Anytime:**
-   ```bash
-   python scripts/build_release_assets.py --version 0.1.0 --out-dir releases
-   ```
+   - **Lightweight Local Bootstrapper Scripts:** You can still build source-bootstrap installers locally on Linux/Windows/macOS using `scripts/build_release_assets.py` (requires Python 3.11+ on target PC) or standalone binaries natively on Windows/macOS via `pip install -e ".[build]" && python packaging/build_standalone.py --mode windows|macos`.

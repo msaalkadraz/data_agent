@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,6 +15,8 @@ DEFAULT_POINTER_FILENAME = ".workspace_root"
 
 
 def _package_project_root() -> Path | None:
+    if getattr(sys, "frozen", False):
+        return None
     # .../data_agent/src/macro_agent/security/bootstrap.py -> .../data_agent (editable/source checkout only)
     resolved = Path(__file__).resolve()
     if len(resolved.parents) > 3:

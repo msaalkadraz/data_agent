@@ -1,4 +1,4 @@
-name: Build & Publish Releases
+name: Build & Publish Standalone Releases
 
 on:
   push:
@@ -24,25 +24,26 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install ziglang for self-extracting .exe build
+      - name: Install runtime and PyInstaller build dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install ziglang
+          pip install -e ".[build]"
 
-      - name: Build Windows installers
+      - name: Build standalone Windows installers (DataAgentSetup-x64.exe & DataAgent-Portable-x64.exe)
         shell: pwsh
         run: |
           $rawTag = "${{ github.event.inputs.tag || github.ref_name }}"
           $ver = $rawTag.TrimStart("v")
           if (-not $ver) { $ver = "0.1.0" }
-          python scripts/build_release_assets.py --target windows --version "$ver" --out-dir dist_win
+          python packaging/build_standalone.py --mode windows --version "$ver" --out-dir dist_win
+          dist_win\DataAgent-Portable-x64.exe --help | Out-Null
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
           path: |
             dist_win/DataAgentSetup-x64.exe
-            dist_win/DataAgent-Windows-Portable-*.zip
+            dist_win/DataAgent-Portable-x64.exe
 
   build-macos:
     runs-on: macos-latest
@@ -53,19 +54,25 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build macOS installers (.pkg and portable ZIP)
+      - name: Install runtime and PyInstaller build dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install -e ".[build]"
+
+      - name: Build standalone macOS installers (DataAgentSetup-macOS.pkg & DataAgent-macOS.dmg)
         run: |
           RAW_TAG="${{ github.event.inputs.tag || github.ref_name }}"
           VER="${RAW_TAG#v}"
           VER="${VER:-0.1.0}"
-          python3 scripts/build_release_assets.py --target macos --version "$VER" --out-dir dist_mac
+          python3 packaging/build_standalone.py --mode macos --version "$VER" --out-dir dist_mac
+          "build/pyinstaller_dist/Data Agent.app/Contents/MacOS/Data Agent" --help >/dev/null
 
       - uses: actions/upload-artifact@v4
         with:
           name: macos-release
           path: |
             dist_mac/DataAgentSetup-macOS.pkg
-            dist_mac/DataAgent-macOS-Portable-*.zip
+            dist_mac/DataAgent-macOS.dmg
 
   publish-release:
     needs: [build-windows, build-macos]

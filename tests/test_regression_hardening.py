@@ -1816,3 +1816,30 @@ def test_rejected_chart_recomputes_clean_grounding_verdict(tmp_path: Path, monke
     assert out["brief"]["charts"] == []
     assert out["grounding"]["grounding_ok"] is True
     assert bool(out["report"]["grounding_ok"]) is True
+
+
+def test_frozen_pyinstaller_resource_paths_and_entry(tmp_path: Path, monkeypatch) -> None:
+    import sys
+    from macro_agent.brain import trainer as tr_mod
+    from macro_agent.renderer import builder as bld_mod
+    from macro_agent.security import bootstrap as bs_mod
+    from macro_agent.web import app as app_mod
+
+    meipass = tmp_path / "meipass"
+    static_dir = meipass / "macro_agent" / "web" / "static"
+    tpl_file = meipass / "macro_agent" / "renderer" / "templates" / "default_template.docx"
+    gloss_file = meipass / "macro_agent" / "brain" / "knowledge" / "starter_financial_glossary.yaml"
+    static_dir.mkdir(parents=True)
+    tpl_file.parent.mkdir(parents=True)
+    gloss_file.parent.mkdir(parents=True)
+    (static_dir / "index.html").write_text("<html>frozen</html>", encoding="utf-8")
+    tpl_file.write_bytes(b"PK\x03\x04")
+    gloss_file.write_text("pillars: {}\n", encoding="utf-8")
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(meipass), raising=False)
+
+    assert bs_mod._package_project_root() is None
+    assert app_mod._resolve_static_dir() == static_dir
+    assert bld_mod._bundled_template_path() == tpl_file
+    assert tr_mod._starter_glossary_path() == gloss_file

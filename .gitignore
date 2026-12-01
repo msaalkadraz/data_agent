@@ -22,8 +22,10 @@ htmlcov/
 # Prebuilt binary release outputs (published via GitHub Releases / release_assets builder)
 releases/*.exe
 releases/*.pkg
+releases/*.dmg
 releases/*.zip
 releases/SHA256SUMS.txt
+releases_standalone/
 
 # OS artifacts
 .DS_Store

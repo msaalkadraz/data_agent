@@ -6,6 +6,7 @@ import difflib
 import json
 import math
 import re
+import sys
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
@@ -25,6 +26,10 @@ from .voice_analyzer import _extract_primary_logo_bytes, analyze_company_voice, 
 
 
 def _starter_glossary_path() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        frozen_yaml = Path(sys._MEIPASS) / "macro_agent" / "brain" / "knowledge" / "starter_financial_glossary.yaml"
+        if frozen_yaml.exists():
+            return frozen_yaml
     return Path(__file__).resolve().parent / "knowledge" / "starter_financial_glossary.yaml"
 
 

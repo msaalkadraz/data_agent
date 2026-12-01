@@ -35,6 +35,9 @@ dependencies = [
 dev = [
     "pytest>=8.2.0",
 ]
+build = [
+    "pyinstaller>=6.10.0",
+]
 
 [project.scripts]
 macro-agent = "macro_agent.cli:main"

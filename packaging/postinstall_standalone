@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -u
+APP_PATH="/Applications/Data Agent.app"
+BIN_PATH="$APP_PATH/Contents/MacOS/Data Agent"
+if [ -x "$BIN_PATH" ]; then
+  mkdir -p /usr/local/bin 2>/dev/null || true
+  if [ -w /usr/local/bin ]; then
+    ln -sf "$BIN_PATH" /usr/local/bin/data_agent || true
+  fi
+fi
+exit 0

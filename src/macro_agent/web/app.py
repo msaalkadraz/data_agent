@@ -9,6 +9,7 @@ import html
 import json
 import os
 import secrets as py_secrets
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -42,7 +43,15 @@ from macro_agent.security.bootstrap import (
 )
 from macro_agent.security.sandbox import SecurityBoundaryError, validate_public_url
 
-STATIC_DIR = Path(__file__).resolve().parent / "static"
+def _resolve_static_dir() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        frozen_static = Path(sys._MEIPASS) / "macro_agent" / "web" / "static"
+        if frozen_static.exists():
+            return frozen_static
+    return Path(__file__).resolve().parent / "static"
+
+
+STATIC_DIR = _resolve_static_dir()
 
 
 class CreateProfileReq(BaseModel):
