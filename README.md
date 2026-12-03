@@ -51,16 +51,6 @@ data_agent
 ```
 
 ---
-
-## Deploying to GitHub & Publishing Releases
-
-1. **Push this repository to GitHub:**
-   ```bash
-   cd data_agent_git
-   git remote add origin https://github.com/msaalkadraz/data_agent.git
-   git push -u origin main
-   ```
-
 2. **Publish Standalone Windows & macOS Release Installers (`.exe`, `.pkg`, `.dmg`):**
    - **Automatic via GitHub Actions (Recommended):** Push a version tag (`v0.1.0`) or manually run the **"Build & Publish Standalone Releases"** workflow in GitHub Actions. [`.github/workflows/release.yml`](.github/workflows/release.yml) compiles self-contained standalone binaries natively on `windows-latest` and `macos-latest` (`DataAgentSetup-x64.exe`, `DataAgent-Portable-x64.exe`, `DataAgentSetup-macOS.pkg`, `DataAgent-macOS.dmg`, plus `SHA256SUMS.txt`) and attaches them automatically to GitHub Releases:
      ```bash
